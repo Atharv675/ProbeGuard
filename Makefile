@@ -1,0 +1,85 @@
+# ProbeGuard — single source of commands. Recipes only call uv / npm / docker so they run under
+# both Windows cmd and POSIX sh. Targets that download or use a GPU need human approval.
+
+COMPOSE := docker compose -f deploy/docker-compose.yml
+CONFIG ?=
+
+.PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
+        up down api dashboard budget cost data data-raw data-check extract probes baselines attack defend eval \
+        reproduce figures
+
+help:
+	@echo "setup check test integration dashboard-check e2e up down api dashboard budget cost"
+	@echo "data       rebuild processed datasets + splits from raw (deterministic, seed in configs/data.yaml)"
+	@echo "data-check GATE 1 checks on the built data (leakage, groups, templates, coverage)"
+	@echo "data-raw   fetch third-party code + regenerate TaskTracker (DOWNLOADS: needs approval)"
+	@echo "later phases: extract probes baselines attack defend eval reproduce figures"
+
+# ---- environment (DOWNLOADS: needs approval) ---------------------------------------------------
+setup:
+	uv sync --group dev
+	npm --prefix dashboard ci
+	-uv run pre-commit install
+	@echo "(pre-commit hooks install only after you run git init - rerun make setup then)"
+
+# ---- quality -----------------------------------------------------------------------------------
+check: lint typecheck
+	uv run pytest -m "not integration and not gpu and not data" -q
+
+lint:
+	uv run ruff check .
+	uv run ruff format --check .
+
+format:
+	uv run ruff format .
+	uv run ruff check --fix .
+
+typecheck:
+	uv run mypy
+
+test:
+	uv run pytest -m "not integration and not gpu and not data" --cov --cov-report=term-missing
+
+integration:
+	uv run pytest -m integration -q
+
+dashboard-check:
+	npm --prefix dashboard run typecheck
+	npm --prefix dashboard run build
+
+e2e:
+	npm --prefix dashboard run e2e
+
+# ---- services ----------------------------------------------------------------------------------
+up:
+	$(COMPOSE) up -d --build --wait
+
+down:
+	$(COMPOSE) down
+
+api:
+	uv run uvicorn probeguard.api.main:app --reload --port 8000
+
+dashboard:
+	npm --prefix dashboard run dev
+
+# ---- budget ------------------------------------------------------------------------------------
+budget:
+	uv run probeguard budget
+
+cost:
+	uv run probeguard cost --config $(CONFIG)
+
+# ---- later phases (placeholders until built) ---------------------------------------------------
+data:
+	uv run python -X utf8 -m probeguard.data.build --config configs/data.yaml $(if $(SOURCES),--sources $(SOURCES))
+
+data-check:
+	uv run pytest -m data tests/data -q
+
+data-raw:
+	uv run python scripts/download_third_party.py
+	uv run python -X utf8 -m probeguard.data.tasktracker_regen
+
+extract probes baselines attack defend eval reproduce figures:
+	uv run probeguard future $@

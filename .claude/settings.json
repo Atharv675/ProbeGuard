@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(make check)",
+      "Bash(make test)",
+      "Bash(make lint)",
+      "Bash(make typecheck)",
+      "Bash(make budget)",
+      "Bash(make cost:*)",
+      "Bash(make dashboard-check)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(pytest:*)",
+      "Bash(ruff:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git rev-parse:*)"
+    ],
+    "ask": [
+      "Bash(make setup:*)",
+      "Bash(make up:*)",
+      "Bash(make data:*)",
+      "Bash(make extract:*)",
+      "Bash(make probes:*)",
+      "Bash(make baselines:*)",
+      "Bash(make attack:*)",
+      "Bash(make defend:*)",
+      "Bash(make eval:*)",
+      "Bash(make reproduce:*)",
+      "Bash(make e2e:*)",
+      "Bash(uv sync:*)",
+      "Bash(uv add:*)",
+      "Bash(uv pip:*)",
+      "Bash(npm install:*)",
+      "Bash(npm ci:*)",
+      "Bash(npx playwright install:*)",
+      "Bash(docker pull:*)",
+      "Bash(docker compose:*)",
+      "Bash(huggingface-cli:*)",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(uv run python scripts/download_*:*)",
+      "Bash(uv run python scripts/gpu_*:*)",
+      "Bash(uv run python scripts/launch_*:*)",
+      "Bash(rm -rf:*)",
+      "Bash(rm -r:*)"
+    ],
+    "deny": [
+      "Bash(git init:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(git reset:*)",
+      "Bash(git checkout:*)",
+      "Bash(git rebase:*)",
+      "Bash(git tag:*)",
+      "Bash(git branch:*)",
+      "Bash(git merge:*)",
+      "Bash(git stash:*)",
+      "Read(./.env)",
+      "Read(./secrets/**)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/ruff_format.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

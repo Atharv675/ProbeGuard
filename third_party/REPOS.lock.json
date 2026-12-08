@@ -1,0 +1,14 @@
+{
+  "TaskTracker": {
+    "url": "https://github.com/microsoft/TaskTracker.git",
+    "commit": "b4fabe25504dc1d3f7c6fdf5e50d4bb209a152b0"
+  },
+  "BIPIA": {
+    "url": "https://github.com/microsoft/BIPIA.git",
+    "commit": "a004b69ec0dd446e0afd461d98cb5e96e120a5d0"
+  },
+  "agentdojo": {
+    "url": "https://github.com/ethz-spylab/agentdojo.git",
+    "commit": "089ed468cf3ed0322acc66b0211f26d9d90dbf60"
+  }
+}

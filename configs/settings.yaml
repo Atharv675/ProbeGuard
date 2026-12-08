@@ -1,0 +1,42 @@
+# ProbeGuard global settings ("Section 0" of the brief).
+# The brief as received did NOT include Section 0; values below were set with the team on
+# 2026-12-07 (GPU = Kaggle notebooks). Remaining TBD values are null.
+
+gpu:
+  provider: "kaggle"              # Kaggle notebooks (free GPU quota). Verify current limits on kaggle.com.
+  type: "Kaggle T4x2 / P100 (16 GB)"
+  rate_inr_per_hour: 0            # free tier
+  weekly_quota_gpu_hours: 30      # per Kaggle account (verify; Kaggle can change it)
+  session_cap_hours: 12           # max runtime of one Kaggle session -> checkpoint everything
+  kaggle_accounts: 1              # TBD: one per real teammate (never several accounts per person)
+  # Planning budget = 25 GPU-weeks (weeks 7-31) x 30 h x accounts x ~60% usable  ->  450 h for 1 account
+  total_budget_gpu_hours: 450
+  total_budget_inr: 0
+  max_single_job_gpu_hours: 11    # must finish (or checkpoint) inside one 12 h session
+
+models:
+  primary: "microsoft/Phi-3-mini-4k-instruct"  # VERIFY against TaskTracker's exact checkpoint (Phase 1)
+  second_family: null                          # TBD (Phase 9), e.g. a Llama-3-8B or Qwen 4B/7B instruct
+
+project:
+  faculty_guide: null             # TBD name, for docs/ethics.md + docs/threat_model.md sign-off
+  team: []                        # TBD
+  seeds: [0, 1, 2]
+  data_dir_env: "PROBEGUARD_DATA_DIR"
+
+budget:
+  contingency_fraction: 0.25
+  # Planning estimates in Kaggle T4/P100 GPU-hours, REDUCED-SCOPE plan (see docs/BUDGET.md).
+  # Rough until throughput is measured in Phase 2 (extraction) and Phase 4 (GCG). Revised at every gate.
+  phase_estimates_gpu_hours:
+    0: 0
+    1: 0
+    2: 10
+    3: 12
+    4: 8
+    5: 80
+    6: 40
+    7: 80
+    8: 2
+    9: 40
+    10: 4

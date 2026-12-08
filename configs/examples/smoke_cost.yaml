@@ -1,0 +1,13 @@
+# Example of the minimum fields a launchable config needs (used by tests and `make cost`).
+# Not a real experiment. Rate is a placeholder default until Phase 2 measures real throughput.
+name: smoke-cost-example
+phase: 4
+workload:
+  units: 50            # e.g. GCG steps
+  unit_name: gcg_step
+  gpu_seconds_per_unit: 6.0
+  rate_source: default
+caps:
+  max_gpu_seconds: 300  # 5-minute smoke attack (GATE 4)
+  max_steps: 50
+checkpoint_dir: runs/smoke-cost-example/ckpt

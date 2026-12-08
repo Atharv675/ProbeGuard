@@ -1,0 +1,15 @@
+# Phase 1 data build (make data). Changing any value changes the dataset: log it in DECISIONS.md.
+seed: 0
+# TaskTracker train has 418,110 poisoned items; keep a deterministic hash-based subset so Phase 2
+# extraction fits the Kaggle budget (each kept item -> poisoned + natural clean + 3 matched negs).
+tasktracker_train_fraction: 0.072   # ~30k groups
+hard_negatives_per_category: 500    # 10 categories -> 5,000
+utility_n: 1000
+sources:
+  tasktracker: true
+  llmail: true
+  bipia: true
+  agentdojo: true
+matched_negatives_for: [tasktracker, bipia, agentdojo]   # llmail: whole-email injections, no span
+tokenizer: "microsoft/Phi-3-mini-4k-instruct"   # tokenizer files only (~2 MB); null to skip
+prevalence_seeds: [0, 1, 2]

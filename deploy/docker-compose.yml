@@ -1,0 +1,81 @@
+# ProbeGuard local stack. `make up` (needs approval: pulls images on first run).
+# Host ports default to non-standard values (15432/16379/15050/8000/8090) so the stack does
+# not clash with other local projects; override with PG_*_PORT in .env. Bound to 127.0.0.1 only.
+# The GPU worker is NOT in this file — it runs on the GPU host from Phase 4 (see deploy/README.md).
+name: probeguard
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: probeguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-probeguard}
+      POSTGRES_DB: probeguard
+    ports: ["127.0.0.1:${PG_POSTGRES_PORT:-15432}:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U probeguard -d probeguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:${PG_REDIS_PORT:-16379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.14.3
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+    ports: ["127.0.0.1:${PG_MLFLOW_PORT:-15050}:5000"]
+    volumes: [mlflow:/mlflow]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:5000/health',timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    environment:
+      PROBEGUARD_ENV: docker
+      PROBEGUARD_DATABASE_URL: postgresql+psycopg://probeguard:${POSTGRES_PASSWORD:-probeguard}@postgres:5432/probeguard
+      PROBEGUARD_REDIS_URL: redis://redis:6379/0
+      PROBEGUARD_MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports: ["127.0.0.1:${PG_API_PORT:-8000}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mlflow: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health',timeout=3)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dashboard:
+    build:
+      context: ../dashboard
+      dockerfile: ../deploy/dashboard.Dockerfile
+    ports: ["127.0.0.1:${PG_DASHBOARD_PORT:-8090}:80"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:
+  mlflow:
