@@ -23,6 +23,7 @@ data = [
   "pyarrow>=16",
   "scikit-learn>=1.5",
   "transformers>=4.44",
+  "huggingface-hub>=0.24",  # imported directly (hf_hub_download); was only transitive
 ]
 # Phase 2+ (extraction, probes). Installed with: uv sync --extra ml   (ask first)
 ml = [

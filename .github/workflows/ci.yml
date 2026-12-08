@@ -12,7 +12,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.11"
-      - run: uv sync --group dev
+      # the data extra is CPU-only (no torch); mypy and the unit tests import it
+      - run: uv sync --group dev --extra data
       - run: make check
 
   dashboard:

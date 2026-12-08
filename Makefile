@@ -17,7 +17,7 @@ help:
 
 # ---- environment (DOWNLOADS: needs approval) ---------------------------------------------------
 setup:
-	uv sync --group dev
+	uv sync --group dev --extra data
 	npm --prefix dashboard ci
 	-uv run pre-commit install
 	@echo "(pre-commit hooks install only after you run git init - rerun make setup then)"
