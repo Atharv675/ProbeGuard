@@ -48,3 +48,21 @@ Short, plain-English explanations so every teammate can defend the work in a viv
 - **Dev vs val.** Official val shares almost all attack templates with test, so choosing models on
   it would quietly tune on test-style attacks. A separate `dev` split, with templates and passages
   unseen in train and test, is used for model selection. Val is only used to set thresholds.
+
+## Phase 2: activation extraction
+- **What an "activation" is here.** We run Phi-3 on a prompt and read its internal state (a
+  3,072-number vector per layer) at the last prompt token. We do it twice: with only the user's
+  task ("before") and with task + document ("after"). The difference, `delta = after - before`,
+  is what the document "did" to the model. If the document hijacks the task, the delta looks different.
+  This is TaskTracker's idea, and we copy their exact prompt so our numbers are comparable.
+- **Why a task-only cache.** The "before" state depends only on the task, so for an attack and
+  its clean twin, look-alike and harmless twin (same task) we compute it once, not four times.
+- **Prefill reuse.** A real chatbot already runs the whole prompt through the model before it
+  writes its first word (the "prefill"). We read our states from that same pass, so the detector
+  needs no extra model pass. A test checks the two routes give the same numbers.
+- **Shards and resume.** Activations are saved in files of 2,000 examples. A file counts as
+  finished only when its small `.json` label is written last. If Kaggle stops halfway, the rerun
+  skips finished files and redoes only the missing ones.
+- **Why float16 and 17 layers.** Kaggle's free GPUs have no bfloat16, so we store half precision
+  (the round-trip error is tested). We keep 17 of the 32 layers to fit Kaggle's 20 GB output limit.
+  They include TaskTracker's probe layers and give a pool of 16 layers for the random-layer defense (D2).

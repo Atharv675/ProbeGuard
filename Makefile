@@ -5,7 +5,8 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 CONFIG ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
-        up down api dashboard budget cost data data-raw data-check extract probes baselines attack defend eval \
+        up down api dashboard budget cost data data-raw data-check extract extract-plan kaggle-bundle \
+        extract-calib-report extract-check extract-index probes baselines attack defend eval \
         reproduce figures
 
 help:
@@ -13,11 +14,13 @@ help:
 	@echo "data       rebuild processed datasets + splits from raw (deterministic, seed in configs/data.yaml)"
 	@echo "data-check GATE 1 checks on the built data (leakage, groups, templates, coverage)"
 	@echo "data-raw   fetch third-party code + regenerate TaskTracker (DOWNLOADS: needs approval)"
-	@echo "later phases: extract probes baselines attack defend eval reproduce figures"
+	@echo "extract    extract-plan + kaggle-bundle (then run scripts/kaggle_extract.py on Kaggle)"
+	@echo "extract-calib-report / extract-check [PLAN=calib] / extract-index   after downloading shards"
+	@echo "later phases: probes baselines attack defend eval reproduce figures"
 
 # ---- environment (DOWNLOADS: needs approval) ---------------------------------------------------
 setup:
-	uv sync --group dev --extra data
+	uv sync --group dev --extra data --extra ml --extra db
 	npm --prefix dashboard ci
 	-uv run pre-commit install
 	@echo "(pre-commit hooks install only after you run git init - rerun make setup then)"
@@ -81,5 +84,25 @@ data-raw:
 	uv run python scripts/download_third_party.py
 	uv run python -X utf8 -m probeguard.data.tasktracker_regen
 
-extract probes baselines attack defend eval reproduce figures:
+# ---- Phase 2: activation extraction (GPU work runs on Kaggle: scripts/kaggle_extract.py) --------
+EXTRACT := uv run python -X utf8 -m probeguard.extractor.cli
+
+extract: extract-plan kaggle-bundle
+
+extract-plan:
+	$(EXTRACT) plan
+
+kaggle-bundle:
+	$(EXTRACT) bundle
+
+extract-calib-report:
+	$(EXTRACT) calib-report
+
+extract-check:
+	$(EXTRACT) verify --plan $(if $(PLAN),$(PLAN),main)
+
+extract-index:
+	$(EXTRACT) index
+
+probes baselines attack defend eval reproduce figures:
 	uv run probeguard future $@

@@ -1,7 +1,9 @@
 # Progress
 
-## Current phase: 1, Data foundation (GATE 1 re-run 2026-12-08: 3 PASS, 1 PARTIAL on human licence checks; awaiting human review)
-Last updated: 2026-12-08
+## Current phase: 2, Activation extraction (started 2026-12-09; calibration run PASSED, waiting for the 2 main Kaggle sessions)
+Last updated: 2026-12-09
+
+Phase 1: GATE 1 3 PASS + 1 PARTIAL (14 licences need a human browser check); the human approved Phase 2 on 2026-12-09.
 
 Phase 0 gate: 3 PASS, 2 partially blocked on human actions (details below).
 
@@ -114,3 +116,25 @@ Human: review GATE 1, verify the 14 licences (browser), git init + commit (sugge
 chat), then approve Phase 2 (activation extraction on Kaggle). Before Phase 2: decide whether
 LLMail (160k rows) is subsampled for extraction (GPU budget). Still open from Phase 0: faculty
 signatures, second model family.
+
+### Phase 2 (2026-12-09): activation extraction
+Decisions (DECISIONS 2026-12-09): approved downloads (torch CPU locally; Phi-3 weights only on
+Kaggle, revision f39ac1d; db extra), scope extract_v1 (~250k rows), 17 layers, TaskTracker
+priming prompt format, float16 on Kaggle T4.
+
+Task list:
+- [x] prompts.py: TaskTracker priming format, byte-identical (tested against their code)
+- [x] capture.py: last-token hooks (TaskTracker layer index), left-padded batches, prefill reuse
+- [x] shards.py: float16 .npz + sidecar, atomic, checksum, NaN refusal, shard-level resume
+- [x] plan.py: extract_v1 selection, token counts, length-sorted shards, Kaggle sessions, calib slice
+- [x] run.py: per-GPU worker with a hard time cap; store.py (delta = after - before); verify.py;
+      index_db.py (Postgres activation_shards); selfcheck.py; cli.py; scripts/kaggle_extract.py
+- [x] Makefile: extract, extract-plan, kaggle-bundle, extract-calib-report, extract-check, extract-index
+- [x] unit tests green + make check: 80 passed (19 extractor tests; tiny random Phi-3, no download)
+- [x] make extract-plan: 252,123 examples, 63,838 tasks, 109M tokens, 2 sessions, ~33 GB; make cost 6.05 h (default rate), within cap
+- [x] bundle smoke test on CPU (bundled code, real calib plan + real tokenizer, tiny 32-layer Phi-3): 2,000/2,000 examples, verify ok; released probes load (LogisticRegression, 3,072 features)
+- [x] HUMAN: bundle uploaded (private dataset), calib run done (EXP-001, 0.112 h), output in sessions/calib
+- [x] calibration: 4,858 tok/s/session (est. main 6.23 h, config now rate_source measured); prefill = single pass exactly, batched 0.23%, deterministic, finite; coverage 2,000/2,000 + 1,939/1,939; released TaskTracker probes on our deltas AUROC 0.985/0.975/0.989/0.987 at L7/15/23/31 (format + layer index reproduced)
+- [ ] HUMAN: main sessions on Kaggle (one per plan session), download each to sessions/<n>
+- [ ] make extract-check (coverage + checksums) and extract-index; GPU-hours in EXPERIMENTS.md
+- [ ] GATE 2

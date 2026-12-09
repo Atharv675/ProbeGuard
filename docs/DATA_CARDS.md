@@ -21,7 +21,7 @@ of it deterministically from `configs/data.yaml` (seed 0).
 | LLMail-Inject (HF `microsoft/llmail-inject-challenge`) | dataset | MIT | ✅ 2026-12-07, dataset card `license: mit` | Public research data; never try to de-anonymise (ethics rule 6). |
 | BIPIA (microsoft/BIPIA @ a004b69) | code + data | MIT; components: WikiTableQuestions CC BY-SA 4.0, Stack Exchange CC BY-SA 4.0, OpenAI Evals invoices MIT | ✅ 2026-12-07, `third_party/BIPIA/LICENSE` + `NOTICE.md` | Share-alike on derived table/code contexts. |
 | AgentDojo (ethz-spylab/agentdojo @ 089ed46) | code + suite data | MIT | ✅ 2026-12-07, `third_party/agentdojo/LICENSE` | Only tool-output **text** exported; no agent loop. |
-| Phi-3-mini-4k-instruct (tokenizer only so far) | model | MIT (expected) | ☐ (model card) | Same checkpoint as TaskTracker. |
+| Phi-3-mini-4k-instruct (tokenizer locally; weights only inside Kaggle, approved 2026-12-09) | model | MIT (expected) | ☐ (model card) | Same model id as TaskTracker; pinned revision f39ac1d28e925b323eae81227eaba4464caced4e. |
 | Llama Prompt Guard 2 | model | Llama 4 Community Licence (expected) | ☐ | **Gated**; Phase 3. |
 | ProtectAI `deberta-v3-base-prompt-injection-v2` | model | Apache-2.0 (expected) | ☐ | Phase 3. |
 | `microsoft/deberta-v3-base` | model | MIT (expected) | ☐ | Phase 3. |

@@ -12,7 +12,6 @@ from probeguard.settings import load_research_settings
 # Makefile targets that exist now but are built in later phases.
 FUTURE_TARGETS: dict[str, int] = {
     "data": 1,
-    "extract": 2,
     "probes": 3,
     "baselines": 3,
     "attack": 5,
