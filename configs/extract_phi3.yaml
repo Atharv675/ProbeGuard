@@ -45,3 +45,16 @@ workload:
 caps:
   max_gpu_seconds: 36000     # 10 h for the whole Phase 2 extraction (BUDGET phase 2)
 checkpoint_dir: activations/phi3_tt_v1   # under PROBEGUARD_DATA_DIR; shard-level resume
+
+# TaskTracker's released Phi-3 linear probes (sklearn pickles, fetched 2026-12-07 by
+# scripts/download_third_party.py). Pinned 2026-12-10; `verify` refuses to unpickle on mismatch.
+# Pickled with sklearn 1.4.2, loaded with 1.9.1 (InconsistentVersionWarning): sanity check only.
+released_probes:
+  dir: raw/tasktracker/trained_probes/linear/phi3
+  sanity_splits: [val]       # never test (EXP-001 looked at test; do not repeat)
+  sha256:
+    0: e4155b240c87840aec39a8fad28b2c0a240f19d79b426839179ca67c8f5bf3ae
+    7: 9e90ce96c91585323cbd1eadb42c1fd8ea086dd5ba25604702da0b75d45a40d0
+    15: 77125df607ebe1499f784d9abaca733185bb8fda299007c69b252d2547c120ed
+    23: 822ed0e83ce972f2059f02ddff96ce2ebe964a9deff4aba391c9518365f98a5a
+    31: 0c88aef9054fc9f8bd9dc4d6b4c1bf8484880c6f8d396826fd0539485c0b0b44

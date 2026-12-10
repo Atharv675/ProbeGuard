@@ -78,6 +78,9 @@ def encode_shard(tok: Any, texts: Sequence[str]) -> list[list[int]]:
     return [prompts.encode(tok, t) for t in texts]
 
 
+OOM_SPLITS = [0]  # batches halved after CUDA OOM in this worker; reported in status-rank*.json
+
+
 def states_oom_safe(
     model: nn.Module, seqs: Sequence[Sequence[int]], pad: int, layers: Sequence[int]
 ) -> np.ndarray[Any, np.dtype[np.float16]]:
@@ -87,6 +90,7 @@ def states_oom_safe(
     except torch.cuda.OutOfMemoryError:
         if len(seqs) == 1:
             raise
+        OOM_SPLITS[0] += 1
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
         h = len(seqs) // 2
@@ -156,6 +160,9 @@ def run(
     tok_per_s: float | None = None
     done, skipped, stopped = 0, 0, False
     vers = versions()
+    cfg = getattr(model, "config", None)  # attention backend + sliding window (Phi-3: 2047)
+    vers["attn_implementation"] = str(getattr(cfg, "_attn_implementation", None))
+    vers["sliding_window"] = str(getattr(cfg, "sliding_window", None))
     for kind, plan in (("task", plan_tk), ("example", plan_ex)):
         p = plan[plan["shard_id"] >= 0]
         if session is not None:
@@ -212,6 +219,7 @@ def run(
         "done": done,
         "already_complete": skipped,
         "stopped_on_time_cap": stopped,
+        "oom_splits": OOM_SPLITS[0],
         "seconds": round(time.monotonic() - t0, 1),
         "versions": vers,
     }

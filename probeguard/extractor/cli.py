@@ -230,21 +230,32 @@ def cmd_verify(a: argparse.Namespace) -> int:
     roots = [Path(r) for r in a.roots] if a.roots else session_roots(root, a.plan)
     rep: dict[str, Any] = {"plan": a.plan, "roots": [str(r) for r in roots]}
     rep["coverage"] = verify.coverage(roots, ex, tk, check_sha=not a.no_sha)
-    probe_dir = Path(rs.data_dir) / "raw" / "tasktracker" / "trained_probes" / "linear" / "phi3"
+    rp = cfg["released_probes"]
+    probe_dir = Path(rs.data_dir) / rp["dir"]
     if probe_dir.is_dir() and not a.no_probes:
         store = ActivationStore(roots, ex)
         lab = _examples(_processed(rs), ["id", "is_injected"]).set_index("id")["is_injected"]
-        tt = ex[(ex["source"] == "tasktracker") & ex["split"].isin(["val", "test"])]
+        splits = list(rp["sanity_splits"])  # val only: never look at test before Phase 3
+        tt = ex[(ex["source"] == "tasktracker") & ex["split"].isin(splits)]
         have_ex, have_tk = store.example_ids, store.task_keys  # build the sets once
         ok = [i in have_ex and store.task_of[i] in have_tk for i in tt["id"]]
         cand = tt.loc[ok, ["id", "shard_id"]]
         n = a.max_probe_rows if a.max_probe_rows else len(cand)
-        ids = verify.probe_sample(cand, lab, n, seed=_data_seed())
+        seed = _data_seed()
+        ids = verify.probe_sample(cand, lab, n, seed=seed)
         if ids:
             y = [bool(v) for v in lab.loc[ids]]
-            rep["released_probe_auroc"] = verify.released_probe_auroc(store, ids, y, probe_dir)
-            rep["released_probe_rows"] = len(ids)
-            rep["released_probe_positives"] = sum(y)
+            sha = {int(k): str(v) for k, v in rp["sha256"].items()}
+            rep["released_probe_auroc"] = verify.released_probe_auroc(store, ids, y, probe_dir, sha)
+            rep["released_probe_sample"] = {
+                "splits": splits,
+                "seed": seed,
+                "rows": len(ids),
+                "positives": sum(y),
+                "shards": sorted(
+                    int(s) for s in cand.set_index("id").loc[ids, "shard_id"].unique()
+                ),
+            }
     out = root / f"verify_{a.plan}.json"
     out.write_text(json.dumps(rep, indent=2, default=str), "utf-8")
     print(json.dumps(rep, indent=2, default=str))

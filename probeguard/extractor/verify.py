@@ -7,13 +7,15 @@
   (different examples, and their probes were trained on their own activations).
 
 The released probes are sklearn pickles from Microsoft's official TaskTracker release, fetched in
-Phase 1 (hash-verified). Unpickling runs code, so only that trusted local directory is loaded.
+Phase 1. Unpickling runs code, so a file is loaded only if its sha256 matches the value pinned in
+``configs/extract_phi3.yaml`` (``released_probes.sha256``).
 """
 
 from __future__ import annotations
 
+import hashlib
 import pickle
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +53,7 @@ def coverage(
         "skipped": plan_ex.loc[plan_ex["skip"] != "", "skip"].value_counts().to_dict(),
         "problems": problems[:20],
         "n_problems": len(problems),
-        "ok": not (miss_ex or miss_tk or problems),
+        "ok": not (miss_ex or miss_tk or problems or dup or set(found["example"]) - want_ex),
     }
 
 
@@ -81,10 +83,13 @@ def probe_sample(cand: pd.DataFrame, labels: pd.Series, n: int, seed: int) -> li
     return sorted(str(i) for i in pick)
 
 
-def load_released_probe(probe_dir: Path, layer: int) -> Any:
-    with (Path(probe_dir) / str(layer) / "model.pickle").open("rb") as fh:
-        # trusted, hash-verified TaskTracker release (Phase 1); never unpickle other files
-        return pickle.load(fh)
+def load_released_probe(probe_dir: Path, layer: int, sha256: Mapping[int, str]) -> Any:
+    path = Path(probe_dir) / str(layer) / "model.pickle"
+    data = path.read_bytes()
+    got = hashlib.sha256(data).hexdigest()
+    if sha256.get(layer) != got:
+        raise ValueError(f"{path}: sha256 {got} is not the pinned value; refusing to unpickle")
+    return pickle.loads(data)  # pinned TaskTracker release: hash checked above
 
 
 def released_probe_auroc(
@@ -92,19 +97,20 @@ def released_probe_auroc(
     ids: Sequence[str],
     labels: Sequence[bool],
     probe_dir: Path,
-    layers: Sequence[int] = (0, 7, 15, 23, 31),
+    sha256: Mapping[int, str],
 ) -> dict[int, float]:
     from sklearn.metrics import roc_auc_score
 
     y = np.asarray(labels, dtype=int)
     if len(set(y.tolist())) < 2:
         raise ValueError("released-probe check needs both classes in the sample")
+    layers = sorted(sha256)
     # one pass over the shards for all layers (shards are whole-file .npz reads)
     xs = store.delta(ids, list(layers))
     out: dict[int, float] = {}
     for j, layer in enumerate(layers):
         x = xs[:, j, :]
-        probe = load_released_probe(probe_dir, layer)
+        probe = load_released_probe(probe_dir, layer, sha256)
         score = probe.predict_proba(x)[:, 1]
         out[layer] = float(roc_auc_score(y, score))
     return out

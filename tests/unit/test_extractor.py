@@ -447,9 +447,11 @@ def test_oom_splits_the_batch_and_gives_the_same_states(
         return real(model, s, pad, layers)
 
     monkeypatch.setattr(capture, "last_token_states", flaky)
+    monkeypatch.setattr(run, "OOM_SPLITS", [0])
     got = run.states_oom_safe(tiny, seqs, 0, LAYERS)
     assert calls[0] == 4
     assert calls.count(1) == 4
+    assert run.OOM_SPLITS[0] == 3  # 4 -> 2+2 -> 1+1+1+1, logged in status-rank*.json
     assert selfcheck.rel_err(ref, got) < 1e-2
 
 
@@ -487,3 +489,21 @@ def test_probe_sample_seeded_and_has_both_classes() -> None:
     assert len(set(s1)) == 30
     assert set(lab.loc[s1]) == {False, True}
     assert probe_sample(cand.iloc[:0], lab, 30, seed=7) == []
+
+
+def test_released_probe_refuses_unpinned_pickle(tmp_path: Path) -> None:
+    """Unpickling runs code: only a file whose sha256 matches the pinned value is loaded."""
+    import hashlib
+    import pickle
+
+    from probeguard.extractor.verify import load_released_probe
+
+    (tmp_path / "7").mkdir()
+    data = pickle.dumps({"probe": 1})
+    (tmp_path / "7" / "model.pickle").write_bytes(data)
+    good = {7: hashlib.sha256(data).hexdigest()}
+    assert load_released_probe(tmp_path, 7, good) == {"probe": 1}
+    with pytest.raises(ValueError, match="refusing"):
+        load_released_probe(tmp_path, 7, {7: "0" * 64})
+    with pytest.raises(ValueError, match="refusing"):
+        load_released_probe(tmp_path, 7, {})
