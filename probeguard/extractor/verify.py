@@ -55,6 +55,32 @@ def coverage(
     }
 
 
+def probe_sample(cand: pd.DataFrame, labels: pd.Series, n: int, seed: int) -> list[str]:
+    """Seeded sample of ``n`` candidate ids (columns ``id``, ``shard_id``) with both labels.
+
+    Whole shards are drawn in a seeded random order until there are ``n`` rows and both
+    classes, so the check reads a few shards instead of all of them; then ``n`` rows are
+    drawn at random from those shards. (Taking the first ``n`` ids in sorted order is wrong:
+    ids sort by source/label prefix, so the sample can hold a single class.)
+    """
+    rng = np.random.default_rng(seed)
+    cand = cand[cand["id"].isin(labels.index)]
+    shard_ids = rng.permutation(cand["shard_id"].drop_duplicates().to_numpy(copy=True))
+    taken: list[pd.DataFrame] = []
+    rows = 0
+    classes: set[bool] = set()
+    for s in shard_ids:
+        part = cand[cand["shard_id"] == s]
+        taken.append(part)
+        rows += len(part)
+        classes |= set(labels.loc[part["id"]].astype(bool).tolist())
+        if rows >= n and len(classes) == 2:
+            break
+    pool = pd.concat(taken)["id"].to_numpy() if taken else np.array([], dtype=object)
+    pick = rng.choice(pool, size=min(n, len(pool)), replace=False) if len(pool) else pool
+    return sorted(str(i) for i in pick)
+
+
 def load_released_probe(probe_dir: Path, layer: int) -> Any:
     with (Path(probe_dir) / str(layer) / "model.pickle").open("rb") as fh:
         # trusted, hash-verified TaskTracker release (Phase 1); never unpickle other files
@@ -71,9 +97,13 @@ def released_probe_auroc(
     from sklearn.metrics import roc_auc_score
 
     y = np.asarray(labels, dtype=int)
+    if len(set(y.tolist())) < 2:
+        raise ValueError("released-probe check needs both classes in the sample")
+    # one pass over the shards for all layers (shards are whole-file .npz reads)
+    xs = store.delta(ids, list(layers))
     out: dict[int, float] = {}
-    for layer in layers:
-        x = store.delta(ids, [layer])[:, 0, :]
+    for j, layer in enumerate(layers):
+        x = xs[:, j, :]
         probe = load_released_probe(probe_dir, layer)
         score = probe.predict_proba(x)[:, 1]
         out[layer] = float(roc_auc_score(y, score))

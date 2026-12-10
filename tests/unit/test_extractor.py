@@ -451,3 +451,39 @@ def test_oom_splits_the_batch_and_gives_the_same_states(
     assert calls[0] == 4
     assert calls.count(1) == 4
     assert selfcheck.rel_err(ref, got) < 1e-2
+
+
+def test_session_roots_filters_by_plan(tmp_path: Path) -> None:
+    """Default verify/index roots must not mix the calib slice into the main plan."""
+    from probeguard.extractor.cli import session_roots
+
+    s = tmp_path / "sessions"
+    for name, rep in [
+        ("calib", "calib_0"),
+        ("main0", "main_0"),
+        ("main1", "main_1"),
+        ("junk", None),
+    ]:
+        (s / name).mkdir(parents=True)
+        if rep:
+            (s / name / f"session_report_{rep}.json").write_text("{}", "utf-8")
+    assert [p.name for p in session_roots(tmp_path, "main")] == ["main0", "main1"]
+    assert [p.name for p in session_roots(tmp_path, "calib")] == ["calib"]
+    assert len(session_roots(tmp_path)) == 4
+    assert session_roots(tmp_path / "missing", "main") == []
+
+
+def test_probe_sample_seeded_and_has_both_classes() -> None:
+    """Regression: sorted-prefix sampling gave a single class (AUROC NaN on the main run)."""
+    from probeguard.extractor.verify import probe_sample
+
+    # ids sort so that the first 60 are all clean, like the real id prefixes
+    ids = [f"a-{i:03d}" for i in range(60)] + [f"b-{i:03d}" for i in range(60)]
+    cand = pd.DataFrame({"id": ids, "shard_id": [i // 20 for i in range(120)]})
+    lab = pd.Series([False] * 60 + [True] * 60, index=ids)
+    s1 = probe_sample(cand, lab, 30, seed=7)
+    assert s1 == probe_sample(cand, lab, 30, seed=7)  # deterministic
+    assert len(s1) == 30
+    assert len(set(s1)) == 30
+    assert set(lab.loc[s1]) == {False, True}
+    assert probe_sample(cand.iloc[:0], lab, 30, seed=7) == []

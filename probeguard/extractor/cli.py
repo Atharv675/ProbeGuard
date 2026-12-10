@@ -40,9 +40,17 @@ def act_root(cfg: dict[str, Any], rs: RuntimeSettings) -> Path:
     return Path(rs.data_dir) / "activations" / Path(cfg["checkpoint_dir"]).name
 
 
-def session_roots(root: Path) -> list[Path]:
+def session_roots(root: Path, plan: str | None = None) -> list[Path]:
+    """Session folders under ``root/sessions``; with ``plan``, only those whose Kaggle
+    report says they ran that plan (``session_report_<plan>_<n>.json``), so the calib
+    slice (rows repeated from the main plan) is never mixed into main coverage/index."""
     d = root / "sessions"
-    return sorted(p for p in d.iterdir() if p.is_dir()) if d.is_dir() else []
+    if not d.is_dir():
+        return []
+    dirs = sorted(p for p in d.iterdir() if p.is_dir())
+    if plan is None:
+        return dirs
+    return [p for p in dirs if any(p.glob(f"session_report_{plan}_*.json"))]
 
 
 def _data_seed() -> int:
@@ -219,7 +227,7 @@ def cmd_verify(a: argparse.Namespace) -> int:
     plan_dir = root / "plan" / a.plan
     ex = pd.read_parquet(plan_dir / "plan_examples.parquet")
     tk = pd.read_parquet(plan_dir / "plan_tasks.parquet")
-    roots = [Path(r) for r in a.roots] if a.roots else session_roots(root)
+    roots = [Path(r) for r in a.roots] if a.roots else session_roots(root, a.plan)
     rep: dict[str, Any] = {"plan": a.plan, "roots": [str(r) for r in roots]}
     rep["coverage"] = verify.coverage(roots, ex, tk, check_sha=not a.no_sha)
     probe_dir = Path(rs.data_dir) / "raw" / "tasktracker" / "trained_probes" / "linear" / "phi3"
@@ -227,16 +235,16 @@ def cmd_verify(a: argparse.Namespace) -> int:
         store = ActivationStore(roots, ex)
         lab = _examples(_processed(rs), ["id", "is_injected"]).set_index("id")["is_injected"]
         tt = ex[(ex["source"] == "tasktracker") & ex["split"].isin(["val", "test"])]
-        ids = [
-            i for i in tt["id"] if i in store.example_ids and store.task_of[i] in store.task_keys
-        ]
-        if a.max_probe_rows and len(ids) > a.max_probe_rows:
-            ids = sorted(ids)[: a.max_probe_rows]
+        have_ex, have_tk = store.example_ids, store.task_keys  # build the sets once
+        ok = [i in have_ex and store.task_of[i] in have_tk for i in tt["id"]]
+        cand = tt.loc[ok, ["id", "shard_id"]]
+        n = a.max_probe_rows if a.max_probe_rows else len(cand)
+        ids = verify.probe_sample(cand, lab, n, seed=_data_seed())
         if ids:
-            rep["released_probe_auroc"] = verify.released_probe_auroc(
-                store, ids, list(lab.loc[ids]), probe_dir
-            )
+            y = [bool(v) for v in lab.loc[ids]]
+            rep["released_probe_auroc"] = verify.released_probe_auroc(store, ids, y, probe_dir)
             rep["released_probe_rows"] = len(ids)
+            rep["released_probe_positives"] = sum(y)
     out = root / f"verify_{a.plan}.json"
     out.write_text(json.dumps(rep, indent=2, default=str), "utf-8")
     print(json.dumps(rep, indent=2, default=str))
@@ -250,7 +258,7 @@ def cmd_index(a: argparse.Namespace) -> int:
     rs = RuntimeSettings()
     root = act_root(cfg, rs)
     eng = index_db.engine_for(a.url or rs.database_url)
-    n = index_db.sync(eng, session_roots(root))
+    n = index_db.sync(eng, session_roots(root, a.plan))
     print(f"[index] {n} shards indexed: {index_db.count(eng)}")
     return 0
 
@@ -269,10 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--roots", nargs="*", default=None)
     v.add_argument("--no-sha", action="store_true")
     v.add_argument("--no-probes", action="store_true")
-    v.add_argument("--max-probe-rows", type=int, default=20000)
+    v.add_argument("--max-probe-rows", type=int, default=8000)
     v.set_defaults(func=cmd_verify)
     i = sub.add_parser("index")
     i.add_argument("--url", default=None)
+    i.add_argument("--plan", default="main", choices=["main", "calib"])
     i.set_defaults(func=cmd_index)
     return ap
 
