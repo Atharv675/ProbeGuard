@@ -1,0 +1,50 @@
+# Phase 3 text classifiers + perplexity model (DECISIONS 2026-12-11). Revisions pinned 2026-12-11.
+# `where`: local = also downloaded to $HF_HOME (D:/hf-cache) for the Playground; kaggle = Kaggle job.
+# Only weights (safetensors, or the .bin when no safetensors exists) + tokenizer files are fetched:
+# never training_args.bin (a pickle), never ONNX / TF / TFLite duplicates.
+name: classifiers-v1
+phase: 3
+
+models:
+  promptguard2:
+    id: meta-llama/Llama-Prompt-Guard-2-86M
+    revision: a8ded8e697ce7c355e395a0df51f94adb4a2fd27
+    licence: Llama 4 Community License (gated, manual approval on Hugging Face)
+    role: low-false-positive reference text classifier; D1 candidate
+    injection_index: 1        # model card: label 1 = malicious (the job logs the label name)
+    where: [local, kaggle]
+    files: [config.json, model.safetensors, tokenizer.json, tokenizer_config.json, special_tokens_map.json, LICENSE, USE_POLICY.md]
+  protectai_v2:
+    id: protectai/deberta-v3-base-prompt-injection-v2
+    revision: 90c9989b1a342275dd0d1a95aad283c04e075671
+    licence: Apache-2.0
+    role: high-false-positive contrast text classifier
+    injection_index: 1        # id2label {0: SAFE, 1: INJECTION}
+    where: [local, kaggle]
+    files: [config.json, model.safetensors, tokenizer.json, tokenizer_config.json, special_tokens_map.json, added_tokens.json, spm.model, LICENSE]
+  gpt2:
+    id: openai-community/gpt2
+    revision: 607a30d783dfa663caf39e06633721c8d4cfcd7e
+    licence: MIT
+    role: windowed perplexity filter
+    where: [local, kaggle]
+    files: [config.json, generation_config.json, model.safetensors, tokenizer.json, tokenizer_config.json, vocab.json, merges.txt]
+  deberta_v3_base:
+    id: microsoft/deberta-v3-base
+    revision: 8ccc9b6f36199bec6961081d44eb72fb3f7353f3
+    licence: MIT
+    role: base model for our own fine-tuned classifier (3 seeds)
+    where: [kaggle]
+    files: [config.json, pytorch_model.bin, spm.model, tokenizer_config.json]   # no safetensors upstream
+
+# Cost of the Kaggle job (`make cost CONFIG=configs/classifiers.yaml`). Estimate, not measured:
+# scoring 265,630 docs x 3 models ~ 1 h on GPU 0, plus 3 DeBERTa fine-tunes (~101k docs, 1 epoch)
+# ~ 40 min each; 2 x T4 in parallel -> ~2.5 h session = ~5 GPU-h. Replace with the measured value.
+workload:
+  units: 2                  # GPUs
+  unit_name: gpu
+  gpu_seconds_per_unit: 9000  # ~2.5 h each
+  rate_source: default     # = not measured yet (an estimate)
+caps:
+  max_gpu_seconds: 28800    # 8 h: workers are not time-capped, Kaggle's 12 h limit is the hard stop
+checkpoint_dir: scores/phi3_tt_v1   # tasks resume per output file
