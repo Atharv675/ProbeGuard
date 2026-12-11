@@ -58,3 +58,8 @@ desktop.ini
 
 # --- claude local ---
 .claude/settings.local.json
+
+# --- BIPIA benchmark data (CC BY-SA 4.0 / MIT, see third_party/BIPIA/NOTICE.md) stays local ---
+# `uv run python scripts/download_third_party.py` re-fetches it (DECISIONS 2026-12-11)
+third_party/BIPIA/benchmark/**/*.jsonl
+third_party/BIPIA/benchmark/*_attack_*.json
