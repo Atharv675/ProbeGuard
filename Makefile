@@ -5,8 +5,8 @@ COMPOSE := docker compose -f deploy/docker-compose.yml
 CONFIG ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
-        up down api dashboard budget cost data data-raw data-check extract extract-plan kaggle-bundle \
-        extract-calib-report extract-check extract-index probes baselines attack defend eval \
+        up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes shortcut-audit baselines attack defend eval \
         reproduce figures
 
 help:
@@ -87,6 +87,9 @@ data-raw:
 # ---- Phase 2: activation extraction (GPU work runs on Kaggle: scripts/kaggle_extract.py) --------
 EXTRACT := uv run python -X utf8 -m probeguard.extractor.cli
 
+models-local:
+	uv run python -X utf8 -m probeguard.classifiers.registry --where local
+
 extract: extract-plan kaggle-bundle
 
 extract-plan:
@@ -95,14 +98,29 @@ extract-plan:
 kaggle-bundle:
 	$(EXTRACT) bundle
 
+extract-topup:
+	$(EXTRACT) topup
+
 extract-calib-report:
 	$(EXTRACT) calib-report
 
 extract-check:
 	$(EXTRACT) verify --plan $(if $(PLAN),$(PLAN),main)
 
+extract-cache:
+	$(EXTRACT) cache --plan $(if $(PLAN),$(PLAN),main)
+
 extract-index:
 	$(EXTRACT) index
 
-probes baselines attack defend eval reproduce figures:
+classifiers-bundle:
+	uv run python -X utf8 -m probeguard.classifiers.cli bundle
+
+probes:
+	uv run python -X utf8 -m probeguard.probes.train
+
+shortcut-audit:
+	uv run python -X utf8 -m probeguard.evaluation.shortcut_audit --split val
+
+baselines attack defend eval reproduce figures:
 	uv run probeguard future $@

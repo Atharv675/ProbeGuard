@@ -4,7 +4,7 @@
 - **matched_negative_coverage_train**: 0.9999647825321359
 - **matched_negative_coverage_by_source**: {'bipia': 1.0, 'tasktracker': 0.999961068286226}
 - **training_attacks_by_source**: {'bipia': 2709, 'tasktracker': 25686}
-- **matched_negative_same_length_bucket**: 0.9586433407064817
+- **matched_negative_same_length_bucket**: 0.9573027682820564
 - **groups_crossing_official**: 0
 - **heldout_template_leak**: 0
 - **dev_train_template_overlap**: 0
@@ -91,15 +91,15 @@
 
 | key | value |
 |---|---:|
-| 129-256|False | 199,180 |
+| 129-256|False | 197,568 |
 | 129-256|True | 85,329 |
-| 257-512|False | 115,779 |
+| 257-512|False | 117,759 |
 | 257-512|True | 49,395 |
-| 513-1024|False | 32,262 |
+| 513-1024|False | 32,368 |
 | 513-1024|True | 37,997 |
-| <=128|False | 29,096 |
+| <=128|False | 28,582 |
 | <=128|True | 45,548 |
-| >1024|False | 4,756 |
+| >1024|False | 4,796 |
 | >1024|True | 24,571 |
 
 ## median_tokens_by_source_split_injected
@@ -108,11 +108,11 @@
 |---|---:|
 | agentdojo|test|False | 66 |
 | agentdojo|test|True | 68 |
-| bipia|test|False | 355 |
+| bipia|test|False | 357 |
 | bipia|test|True | 359 |
 | bipia|train|False | 538 |
 | bipia|train|True | 536 |
-| bipia|val|False | 616 |
+| bipia|val|False | 617 |
 | bipia|val|True | 610 |
 | hard_negatives|test|False | 76 |
 | hard_negatives|val|False | 76 |
@@ -120,15 +120,15 @@
 | llmail|test|True | 247 |
 | llmail|val|False | 762 |
 | llmail|val|True | 411 |
-| tasktracker|dev|False | 198 |
+| tasktracker|dev|False | 200 |
 | tasktracker|dev|True | 205 |
-| tasktracker|excluded_dev_overlap|False | 200 |
+| tasktracker|excluded_dev_overlap|False | 202 |
 | tasktracker|excluded_dev_overlap|True | 208 |
-| tasktracker|test|False | 247 |
+| tasktracker|test|False | 248 |
 | tasktracker|test|True | 217 |
-| tasktracker|train|False | 201 |
+| tasktracker|train|False | 202 |
 | tasktracker|train|True | 209 |
-| tasktracker|val|False | 248 |
+| tasktracker|val|False | 250 |
 | tasktracker|val|True | 234 |
 | utility|test|False | 170 |
 

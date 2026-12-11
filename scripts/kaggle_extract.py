@@ -8,6 +8,8 @@ Run 1: MODE = "calib" (about 15-25 min). Download /kaggle/working/acts (Output t
        `make extract-calib-report` locally and send the numbers back before the main run.
 Run k: MODE = "main", SESSION = 0, 1, 2, ... (one notebook version per session in plan.json).
        Use "Save Version -> Save & Run All" so it runs unattended; it stops itself at MAX_HOURS.
+Top-up: MODE = "topup" (one session): completes TaskTracker test matched-negative groups and
+       re-runs the prefill check on long (> 2,047-token) prompts. Download into sessions/topup.
 
 Only local, open weights (Phi-3-mini, MIT) are downloaded here, from Hugging Face, at the pinned
 revision. Nothing is sent to any third-party API.
@@ -21,8 +23,8 @@ import sys
 import time
 from pathlib import Path
 
-MODE = "calib"  # "calib" or "main"
-SESSION = 0  # main only
+MODE = "topup"  # "calib", "main" or "topup"
+SESSION = 0  # main only (calib/topup are one session)
 MAX_HOURS = 10.0  # hard cap for the workers (Kaggle kills sessions at 12 h)
 MODEL_ID = "microsoft/Phi-3-mini-4k-instruct"
 REVISION = "f39ac1d28e925b323eae81227eaba4464caced4e"
@@ -35,8 +37,10 @@ t_start = time.time()
 bundle = next(p.parent for p in Path("/kaggle/input").rglob("kaggle_extract.py"))
 code = bundle / "code"
 sys.path.insert(0, str(code))
-plan_dir = bundle / "plan" / ("calib" if MODE == "calib" else "main")
-inputs = bundle / "plan" / "inputs.parquet"
+plan_dir = bundle / "plan" / MODE
+inputs = plan_dir / "inputs.parquet"
+if not inputs.exists():  # calib + main share the main inputs
+    inputs = bundle / "plan" / "inputs.parquet"
 OUT.mkdir(parents=True, exist_ok=True)
 print("bundle:", bundle, "| plan:", plan_dir)
 
@@ -56,21 +60,33 @@ if not (MODEL_DIR / "config.json").exists():
     )
 print(f"model ready after {time.time() - t_start:.0f}s")
 
-if MODE == "calib":
-    # Prefill reuse vs two-pass + determinism on real Phi-3, 32 calibration prompts (GPU 0).
+if MODE in ("calib", "topup"):
+    # Prefill reuse vs two-pass + determinism on real Phi-3 (GPU 0). calib: 32 calibration
+    # prompts. topup: 12 main-plan prompts longer than Phi-3's 2,047-token sliding window.
     import pandas as pd
 
     from probeguard.extractor import prompts, run, selfcheck
 
     model, tok = run.load_model(str(MODEL_DIR), None, "float16", "cuda:0")
-    ex = pd.read_parquet(plan_dir / "plan_examples.parquet")
-    inp = pd.read_parquet(inputs).set_index("id").loc[list(ex["id"][:32])]
+    if MODE == "calib":
+        ex = pd.read_parquet(plan_dir / "plan_examples.parquet")
+        pick, src = list(ex["id"][:32]), inputs
+    else:
+        mex = pd.read_parquet(bundle / "plan" / "main" / "plan_examples.parquet")
+        long = mex[(mex["skip"] == "") & (mex["n_tok"] > 2047)].sort_values("id")
+        pick, src = (
+            list(long["id"].sample(n=12, random_state=0)),
+            bundle / "plan" / "inputs.parquet",
+        )
+    inp = pd.read_parquet(src).set_index("id").loc[pick]
     texts = [
         prompts.full_text(t, d, s)
         for t, d, s in zip(inp["task"], inp["doc"], inp["sep_prompt"], strict=True)
     ]
     rep = selfcheck.prefill_vs_two_pass(model, tok, texts, [int(x) for x in LAYERS.split(",")])
     rep["versions"] = run.versions()
+    rep["n_tok"] = [len(prompts.encode(tok, t)) for t in texts]
+    rep["attn_implementation"] = str(getattr(model.config, "_attn_implementation", None))
     (OUT / "prefill_check.json").write_text(json.dumps(rep, indent=2))
     print("prefill check:", json.dumps(rep))
     del model

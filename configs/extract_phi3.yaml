@@ -35,6 +35,13 @@ calibration:
   parts: [tasktracker/val, tasktracker/test]
   shard_size: 500
 
+# Supplementary plan (DECISIONS 2026-12-10/11): complete TaskTracker TEST matched-negative groups
+# up to the val count, in the original seeded group order. `make extract-topup`, Kaggle MODE="topup".
+topup:
+  part: tasktracker/test
+  target_groups: 5457
+  # the Kaggle script also checks prefill vs two-pass on 12 main-plan prompts > 2,047 tokens
+
 # Cost (read by `make cost`). units = thousands of prompt tokens (filled by `make extract-plan`).
 # Rate measured by the Kaggle calibration run (EXP-001, docs/EXPERIMENTS.md).
 workload:

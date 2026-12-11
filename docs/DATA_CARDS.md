@@ -56,6 +56,11 @@ action before Phase 3.
   `group_id`, `template_id` and position bucket. Filler sentences come only from clean documents
   of the same source and the same **official** split (TaskTracker train and dev have separate
   pools; train groups sharing a passage with dev are excluded), with length ±15%.
+- **Version 2 (2026-12-11, `MATCHED_VERSION = 2`):** clean twins and harmless instructions copy
+  the injected span's layout (line breaks, leading/trailing markers such as `#`, `-`, `>`, `**`,
+  `[`, and colon structure) and fill each piece with neutral pool sentences. v1 used plain prose
+  filler, which let a text-only baseline separate twins from attacks (val AUROC 0.753, above the
+  0.75 shortcut gate). v1 data is kept at D:/probeguard-data/processed_v1.
 - Coverage over **all** injected training examples (train + dev, every source): see
   `matched_negative_coverage_train` in DATASET_STATS.md (gate requires ≥95%). LLMail never
   trains, so it needs no twins.

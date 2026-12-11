@@ -91,6 +91,45 @@ def select(
     return out.sort_values("id").reset_index(drop=True)
 
 
+def topup_select(
+    rows: pd.DataFrame, have: set[str], part: str, target_groups: int, seed: int
+) -> pd.DataFrame:
+    """Rows to ADD so that ``part`` has ``target_groups`` complete matched-negative groups.
+
+    rows: id, group_id, part, neg_type. A matched-negative group holds a ``clean_twin``; it is
+    complete when every row is in ``have``. Groups are walked in the SAME seeded order as
+    ``select`` (stable_id(seed, "extract", group)), so the result equals what whole-group
+    sampling would have chosen had prevalence rows not filled the target (DECISIONS 2026-12-10).
+    """
+    sub = rows[rows["part"] == part]
+    by_group = sub.groupby("group_id")["id"].apply(list)
+    twin = set(sub.loc[sub["neg_type"] == "clean_twin", "group_id"])
+    complete = {g for g in twin if all(i in have for i in by_group[g])}
+    n = len(complete)
+    add: list[str] = []
+    for g in sorted(twin, key=lambda g: stable_id(seed, "extract", g)):
+        if n >= target_groups:
+            break
+        if g in complete:
+            continue
+        add += [i for i in by_group[g] if i not in have]
+        n += 1
+    return rows[rows["id"].isin(set(add))].sort_values("id").reset_index(drop=True)
+
+
+def single_session(
+    ex: pd.DataFrame, tk: pd.DataFrame, known_tasks: set[str], cfg: PlanConfig
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A supplementary plan: drop tasks already cached elsewhere, re-shard, one session."""
+    tk = tk[~tk["task_key"].isin(known_tasks)].drop(columns=["shard_id", "session"])
+    ex = ex.drop(columns=["shard_id", "session"])
+    ex = _assign_shards(ex, cfg.shard_size)
+    tk = _assign_shards(tk, cfg.task_shard_size, key="task_key")
+    for df in (ex, tk):
+        df["session"] = (df["shard_id"] >= 0).map({True: 0, False: -1})
+    return ex.reset_index(drop=True), tk.reset_index(drop=True)
+
+
 def token_counter(tokenizer: Any) -> Callable[[Sequence[str]], list[int]]:
     """Batch token counts of chat-templated user turns, equal to ``len(prompts.encode(...))``."""
 

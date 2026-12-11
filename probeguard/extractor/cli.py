@@ -73,6 +73,40 @@ def _prevalence_ids(proc: Path) -> set[str]:
     return ids
 
 
+def _pcfg(cfg: dict[str, Any]) -> Any:
+    from probeguard.extractor import plan as xplan
+
+    m, sh = cfg["model"], cfg["sharding"]
+    return xplan.PlanConfig(
+        layers=list(cfg["layers"]),
+        hidden=int(m["hidden"]),
+        max_prompt_tokens=int(m["max_prompt_tokens"]),
+        shard_size=int(sh["shard_size"]),
+        task_shard_size=int(sh["task_shard_size"]),
+        session_max_gb=float(sh["session_max_gb"]),
+        session_max_hours=float(sh["session_max_hours"]),
+        tokens_per_second=1000.0 / float(cfg["workload"]["gpu_seconds_per_unit"]),
+    )
+
+
+def _write_inputs(sel: pd.DataFrame, ex: pd.DataFrame, path: Path) -> None:
+    """Prompt pieces of every runnable planned row (what the Kaggle workers read)."""
+    from probeguard.extractor import plan as xplan
+    from probeguard.extractor import prompts
+
+    run = sel[sel["id"].isin(set(ex.loc[ex["skip"] == "", "id"]))]
+    inputs = pd.DataFrame(
+        {
+            "id": run["id"].to_numpy(),
+            "task": run["task_text"].to_numpy(),
+            "sep_prompt": [prompts.sep_prompt_of(xplan._meta(x)) for x in run["meta"]],
+            "doc": run["doc_text"].to_numpy(),
+        }
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    inputs.to_parquet(path, index=False, compression="zstd")
+
+
 def cmd_plan(a: argparse.Namespace) -> int:
     from probeguard.extractor import plan as xplan
 
@@ -95,17 +129,7 @@ def cmd_plan(a: argparse.Namespace) -> int:
 
     m = cfg["model"]
     tok = AutoTokenizer.from_pretrained(m["id"], revision=m["revision"])
-    sh = cfg["sharding"]
-    pcfg = xplan.PlanConfig(
-        layers=list(cfg["layers"]),
-        hidden=int(m["hidden"]),
-        max_prompt_tokens=int(m["max_prompt_tokens"]),
-        shard_size=int(sh["shard_size"]),
-        task_shard_size=int(sh["task_shard_size"]),
-        session_max_gb=float(sh["session_max_gb"]),
-        session_max_hours=float(sh["session_max_hours"]),
-        tokens_per_second=1000.0 / float(cfg["workload"]["gpu_seconds_per_unit"]),
-    )
+    pcfg = _pcfg(cfg)
     ex, tk = xplan.build_plan(sel, xplan.token_counter(tok), m["id"], m["revision"], pcfg)
     root = act_root(cfg, rs)
     summ = xplan.summary(ex, tk, pcfg)
@@ -123,18 +147,7 @@ def cmd_plan(a: argparse.Namespace) -> int:
     calib_meta = {**meta, "summary": xplan.summary(cex, ctk, pcfg)}
     xplan.write(root / "plan" / "calib", cex, ctk, calib_meta)
 
-    run = sel[sel["id"].isin(set(ex.loc[ex["skip"] == "", "id"]))]
-    from probeguard.extractor import prompts
-
-    inputs = pd.DataFrame(
-        {
-            "id": run["id"].to_numpy(),
-            "task": run["task_text"].to_numpy(),
-            "sep_prompt": [prompts.sep_prompt_of(xplan._meta(x)) for x in run["meta"]],
-            "doc": run["doc_text"].to_numpy(),
-        }
-    )
-    inputs.to_parquet(root / "plan" / "inputs.parquet", index=False, compression="zstd")
+    _write_inputs(sel, ex, root / "plan" / "inputs.parquet")
     ex.loc[ex["skip"] != "", ["id", "part", "n_tok", "skip"]].to_csv(
         root / "plan" / "skipped.csv", index=False
     )
@@ -143,6 +156,77 @@ def cmd_plan(a: argparse.Namespace) -> int:
         f"[plan] written to {root / 'plan'}  (units for the cost config: "
         f"{summ['tokens'] / 1000:,.0f} ktoken)"
     )
+    return 0
+
+
+def cmd_topup(a: argparse.Namespace) -> int:
+    """Supplementary plan ``plan/topup``: complete TaskTracker test matched-negative groups."""
+    from probeguard.extractor import plan as xplan
+    from probeguard.extractor import prompts
+
+    cfg = load_cfg(a.config)
+    rs = RuntimeSettings()
+    apply_hf_home(rs)
+    from transformers import AutoTokenizer
+
+    proc = _processed(rs)
+    seed = _data_seed()
+    root = act_root(cfg, rs)
+    rows = _examples(proc, ["id", "group_id", "source", "neg_type"]).merge(
+        pd.read_parquet(proc / "splits.parquet", columns=["id", "official"]), on="id"
+    )
+    rows = rows[~rows["official"].str.startswith("excluded")].copy()
+    rows["part"] = [
+        xplan.part_of(s, o) for s, o in zip(rows["source"], rows["official"], strict=True)
+    ]
+    main_ex = pd.read_parquet(root / "plan" / "main" / "plan_examples.parquet")
+    main_tk = pd.read_parquet(root / "plan" / "main" / "plan_tasks.parquet")
+    have = set(main_ex.loc[main_ex["skip"] == "", "id"])
+    t = cfg["topup"]
+    add = xplan.topup_select(rows, have, t["part"], int(t["target_groups"]), seed)
+    text = _examples(proc, ["id", "task_text", "doc_text", "meta"])
+    # Rows already extracted whose prompt text changed since (v2 matched negatives, DECISIONS
+    # 2026-12-11): re-extract them here; the cache lets this plan override the stale main rows.
+    old = pd.read_parquet(root / "plan" / "inputs.parquet").set_index("id")
+    cur = text[text["id"].isin(old.index)].set_index("id")
+    o = old.loc[cur.index]
+    sep_now = [prompts.sep_prompt_of(xplan._meta(x)) for x in cur["meta"]]
+    differs = (
+        (cur["doc_text"].to_numpy() != o["doc"].to_numpy())
+        | (cur["task_text"].to_numpy() != o["task"].to_numpy())
+        | (pd.Series(sep_now, index=cur.index).to_numpy() != o["sep_prompt"].to_numpy())
+    )
+    changed = set(cur.index[differs])
+    redo = rows[rows["id"].isin(changed & have) & ~rows["id"].isin(add["id"])]
+    pick = pd.concat([add.assign(reason="complete_group"), redo.assign(reason="text_changed")])
+    sel = pick[["id", "source", "official", "part", "reason"]].merge(text, on="id", how="left")
+    print(
+        f"[topup] {len(add):,} rows complete test groups, {len(redo):,} changed rows "
+        f"re-extracted ({len(changed) - len(redo):,} changed rows not re-extracted: outside "
+        "the plan's parts or skipped); counting tokens ...",
+        flush=True,
+    )
+    m = cfg["model"]
+    tok = AutoTokenizer.from_pretrained(m["id"], revision=m["revision"])
+    pcfg = _pcfg(cfg)
+    ex, tk = xplan.build_plan(sel, xplan.token_counter(tok), m["id"], m["revision"], pcfg)
+    ex, tk = xplan.single_session(ex, tk, set(main_tk["task_key"]), pcfg)
+    summ = xplan.summary(ex, tk, pcfg)
+    meta = {
+        "config": str(a.config),
+        "seed": seed,
+        "model": m,
+        "layers": cfg["layers"],
+        "format_id": "tt_priming_v1",
+        "base_plan": "main",
+        "topup": t,
+        "summary": summ,
+    }
+    out = root / "plan" / "topup"
+    xplan.write(out, ex, tk, meta)
+    _write_inputs(sel, ex, out / "inputs.parquet")
+    print(json.dumps(summ, indent=2, default=str))
+    print(f'[topup] written to {out}; next: make kaggle-bundle, Kaggle MODE = "topup"')
     return 0
 
 
@@ -274,25 +358,45 @@ def cmd_index(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_cache(a: argparse.Namespace) -> int:
+    """Per-layer .npy cache of one plan's sessions (fast probe-training reads), at cache/<plan>."""
+    from probeguard.extractor import cache
+
+    cfg = load_cfg(a.config)
+    root = act_root(cfg, RuntimeSettings())
+    roots = session_roots(root, a.plan)
+    if not roots:
+        print(f"[cache] no downloaded sessions for plan {a.plan!r} under {root / 'sessions'}")
+        return 1
+    summ = cache.build(roots, root / "cache" / a.plan)
+    n = {k: v["n"] for k, v in summ["kinds"].items()}
+    print(f"[cache] {a.plan}: {n} rows x {len(summ['layers'])} layers in {summ['seconds']:.0f}s")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="probeguard.extractor")
     ap.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("plan").set_defaults(func=cmd_plan)
+    sub.add_parser("topup").set_defaults(func=cmd_topup)
     sub.add_parser("bundle").set_defaults(func=cmd_bundle)
     c = sub.add_parser("calib-report")
     c.add_argument("--session", default=None)
     c.set_defaults(func=cmd_calib_report)
     v = sub.add_parser("verify")
-    v.add_argument("--plan", default="main", choices=["main", "calib"])
+    v.add_argument("--plan", default="main", choices=["main", "calib", "topup"])
     v.add_argument("--roots", nargs="*", default=None)
     v.add_argument("--no-sha", action="store_true")
     v.add_argument("--no-probes", action="store_true")
     v.add_argument("--max-probe-rows", type=int, default=8000)
     v.set_defaults(func=cmd_verify)
+    k = sub.add_parser("cache")
+    k.add_argument("--plan", default="main", choices=["main", "topup"])
+    k.set_defaults(func=cmd_cache)
     i = sub.add_parser("index")
     i.add_argument("--url", default=None)
-    i.add_argument("--plan", default="main", choices=["main", "calib"])
+    i.add_argument("--plan", default="main", choices=["main", "calib", "topup"])
     i.set_defaults(func=cmd_index)
     return ap
 

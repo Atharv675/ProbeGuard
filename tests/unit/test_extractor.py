@@ -507,3 +507,71 @@ def test_released_probe_refuses_unpinned_pickle(tmp_path: Path) -> None:
         load_released_probe(tmp_path, 7, {7: "0" * 64})
     with pytest.raises(ValueError, match="refusing"):
         load_released_probe(tmp_path, 7, {})
+
+
+def test_topup_completes_groups_in_seeded_order() -> None:
+    """Top-up adds whole matched-negative groups (attack + 3 twins) until the target count."""
+    rows = []
+    for g in range(10):
+        for k, nt in enumerate(["none", "clean_twin", "lookalike", "harmless_instr"]):
+            rows.append({"id": f"t{g}-{k}", "group_id": f"g{g}", "part": "tt/test", "neg_type": nt})
+    rows.append({"id": "nat-0", "group_id": "n0", "part": "tt/test", "neg_type": "none"})
+    rows.append({"id": "v0-1", "group_id": "gv", "part": "tt/val", "neg_type": "clean_twin"})
+    df = pd.DataFrame(rows)
+    have = {f"t0-{k}" for k in range(4)} | {"t1-0", "t2-0"}  # g0 complete; g1, g2 partial
+    add = plan.topup_select(df, have, "tt/test", 4, seed=0)
+    groups = set(add["group_id"])
+    assert len(groups) == 3  # 1 complete + 3 added = 4
+    assert "g0" not in groups
+    assert not set(add["id"]) & have  # never re-extract
+    for g in groups:  # each added group becomes complete
+        assert set(df.loc[df["group_id"] == g, "id"]) <= set(add["id"]) | have
+    assert add.equals(plan.topup_select(df, have, "tt/test", 4, seed=0))  # deterministic
+    assert plan.topup_select(df, have, "tt/test", 1, seed=0).empty  # target already met
+    assert "nat-0" not in set(add["id"])
+    assert "v0-1" not in set(add["id"])
+
+
+def test_feature_cache_matches_store(tiny: Any, tok: FakeTokenizer, tmp_path: Path) -> None:
+    """The per-layer .npy cache gives exactly the shard store's after / before / delta."""
+    from probeguard.extractor import cache
+
+    sel = _sel_frame(12)
+    ex, tk = plan.build_plan(sel, plan.token_counter(tok), "m", "r", _pcfg())
+    acts = tmp_path / "acts"
+    job = run.Job(out=acts, layers=LAYERS, model_id="m", revision="r", batch_tokens=512)
+    run.run(tiny, tok, ex, tk, _inputs(sel), job, session=None)
+    summ = cache.build([acts], tmp_path / "cache" / "main", log_every=0)
+    assert summ["layers"] == LAYERS
+    assert not (tmp_path / "cache" / "main.tmp").exists()  # renamed into place at the end
+
+    store = ActivationStore([acts], ex)
+    task_of = dict(zip(ex["id"], ex["task_key"], strict=True))
+    fc = cache.FeatureCache([tmp_path / "cache" / "main"], task_of)
+    ids = list(reversed(ex.loc[ex["skip"] == "", "id"]))  # any order comes back in that order
+    for layer in (LAYERS[0], LAYERS[-1]):
+        assert np.array_equal(fc.after(layer, ids), store.after(ids, [layer])[:, 0, :])
+        assert np.array_equal(fc.delta(layer, ids), store.delta(ids, [layer])[:, 0, :])
+    assert fc.has([*ids[:2], "nope"]).tolist() == [True, True, False]
+    with pytest.raises(KeyError):
+        fc.after(LAYERS[0], ["nope"])
+    with pytest.raises(KeyError):
+        fc.after(2, ids[:1])  # layer not stored
+    with pytest.raises(ValueError, match="duplicate"):
+        cache.build([acts, acts], tmp_path / "cache" / "dup", log_every=0)
+    # a later chunk overrides an earlier one for the same id (topup re-extraction)
+    import shutil
+
+    shutil.copytree(tmp_path / "cache" / "main", tmp_path / "cache" / "later")
+    lid = ids[0]
+    row = int(
+        pd.read_parquet(tmp_path / "cache" / "later" / "ids.parquet")
+        .set_index("id")
+        .loc[lid, "row"]
+    )
+    mm = np.load(tmp_path / "cache" / "later" / f"after_L{LAYERS[0]}.npy", mmap_mode="r+")
+    mm[row] = 7.0
+    mm.flush()
+    del mm
+    two = cache.FeatureCache([tmp_path / "cache" / "main", tmp_path / "cache" / "later"], task_of)
+    assert np.all(two.after(LAYERS[0], [lid]) == 7.0)
