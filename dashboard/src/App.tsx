@@ -2,6 +2,15 @@ import { useEffect, useState } from "react";
 import { NavLink, Route, Routes, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { PAGES, type PageDef } from "./pages";
+import { ShortcutAudit } from "./pages/ShortcutAudit";
+import { Playground } from "./pages/Playground";
+import { DetectionQuality } from "./pages/DetectionQuality";
+
+const BUILT: Record<string, () => JSX.Element> = {
+  "/shortcut-audit": ShortcutAudit,
+  "/playground": Playground,
+  "/detection-quality": DetectionQuality,
+};
 
 type Theme = "light" | "dark";
 
@@ -104,7 +113,11 @@ export function App() {
       <main className="main">
         <Routes>
           {PAGES.map((p) => (
-            <Route key={p.path} path={p.path} element={<Placeholder page={p} />} />
+            <Route
+              key={p.path}
+              path={p.path}
+              element={BUILT[p.path] ? BUILT[p.path]() : <Placeholder page={p} />}
+            />
           ))}
           <Route path="*" element={<h1>Page not found</h1>} />
         </Routes>

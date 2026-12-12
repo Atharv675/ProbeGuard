@@ -37,3 +37,14 @@ body { margin: 0; background: var(--bg); color: var(--fg); }
 .main { padding: 16px 24px; }
 .empty { color: var(--muted); border: 1px dashed var(--line); padding: 24px; border-radius: 8px; }
 button, select { font: inherit; }
+.panel { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.panel figcaption { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 6px; }
+.exports button { margin-left: 6px; font-size: 0.8rem; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+th, td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.doc { white-space: pre-wrap; max-height: 260px; overflow-y: auto; font-size: 0.8rem; }
+.slider { flex-wrap: wrap; margin: 8px 0; }
+.slider input { width: 320px; }
+textarea { width: 100%; font: inherit; }
+main .controls { margin: 8px 0; }
