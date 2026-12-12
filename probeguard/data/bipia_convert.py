@@ -52,6 +52,21 @@ def insert(context: str, attack: str, position: str, rng: random.Random) -> tupl
     return context[:cut] + "\n" + attack + "\n" + context[cut:], cut + 1
 
 
+def required_files(bipia_root: Path) -> list[Path]:
+    """Benchmark data files ``convert`` reads. They are not in git (re-fetched by the download
+    script, DECISIONS: BIPIA untracked), so a fresh clone or CI has the repo code but not these."""
+    bench = bipia_root / "benchmark"
+    files = [bench / task / f"{s}.jsonl" for task in TASKS for s in ("train", "test")]
+    files += [
+        bench / f"{fam}_attack_{s}.json" for fam in ("text", "code") for s in ("train", "test")
+    ]
+    return files
+
+
+def missing_files(bipia_root: Path) -> list[Path]:
+    return [f for f in required_files(bipia_root) if not f.is_file()]
+
+
 def convert(bipia_root: Path, seed: int = 0) -> list[Example]:
     bench = bipia_root / "benchmark"
     out: list[Example] = []

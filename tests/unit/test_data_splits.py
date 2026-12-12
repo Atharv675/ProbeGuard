@@ -175,8 +175,9 @@ def test_bipia_train_has_no_test_context() -> None:
     from probeguard.settings import REPO_ROOT
 
     root = REPO_ROOT / "third_party" / "BIPIA"
-    if not root.exists():
-        pytest.skip("BIPIA not vendored")
+    missing = bipia_convert.missing_files(root)
+    if missing:  # benchmark data is not in git (fresh clone / CI): fetched by `make data-raw`
+        pytest.skip(f"BIPIA benchmark data not fetched ({len(missing)} files missing)")
     exs = [e for e in bipia_convert.convert(root, seed=0) if e.neg_type == "none"]
     test_docs = {e.doc_text for e in exs if e.orig_split == "test"}
     assert not any(e.doc_text in test_docs for e in exs if e.orig_split == "train")
@@ -242,3 +243,13 @@ def test_train_groups_sharing_a_dev_passage_are_excluded() -> None:
     assert not (dev_p & train_p)
     assert (off == "excluded_dev_overlap").any()
     assert splits.groups_crossing(m, off) == 0
+
+
+def test_bipia_missing_files_lists_absent_benchmark_data(tmp_path: Path) -> None:
+    from probeguard.data import bipia_convert
+
+    assert len(bipia_convert.missing_files(tmp_path)) == len(bipia_convert.required_files(tmp_path))
+    f = bipia_convert.required_files(tmp_path)[0]
+    f.parent.mkdir(parents=True)
+    f.write_text("", "utf-8")
+    assert f not in bipia_convert.missing_files(tmp_path)
