@@ -74,3 +74,35 @@ def test_summary_fields() -> None:
     out = mt.summary(y, s, {"1%": mt.threshold_at_fpr(s[~y], 0.01)}, n_boot=50)
     assert set(out) >= {"auroc", "pr_auc", "tpr@1%", "fpr@1%", "n_pos", "n_neg"}
     assert out["fpr@1%"][0] <= 0.01
+
+
+def test_weighted_auroc_matches_sklearn_and_explicit_resample() -> None:
+    rng = np.random.default_rng(3)
+    y = rng.random(300) < 0.4
+    s = np.round(rng.normal(size=300) + y, 1)  # rounding creates ties
+    f = mt.WeightedAUROC(y, s)
+    assert f(np.ones(300)) == pytest.approx(mt.auroc(y, s))
+    w = rng.integers(0, 3, 300).astype(float)
+    ix = np.repeat(np.arange(300), w.astype(int))
+    assert f(w) == pytest.approx(mt.auroc(y[ix], s[ix]))
+    assert np.isnan(f(np.where(y, 0.0, 1.0)))  # no positives left
+
+
+def test_cluster_weights_move_clusters_together() -> None:
+    cl = np.array(["a", "a", "b", "c", "c", "c"])
+    w = mt.cluster_weights(cl, n_boot=50, seed=1)
+    assert w.shape == (50, 6)
+    assert (w[:, 0] == w[:, 1]).all()
+    assert (w[:, 3] == w[:, 5]).all()
+    assert (w[:, [0, 2, 3]].sum(1) == 3).all()  # 3 clusters drawn per resample
+    assert np.array_equal(w, mt.cluster_weights(cl, n_boot=50, seed=1))
+
+
+def test_seed_mean_ci_and_weighted_mean() -> None:
+    flags = np.array([1, 0, 1, 1], dtype=bool)
+    assert mt.weighted_mean(flags, np.array([1.0, 1.0, 0.0, 2.0])) == pytest.approx(0.75)
+    w = mt.cluster_weights(np.arange(4), n_boot=200, seed=0)
+    r = mt.seed_mean_ci([lambda w_: mt.weighted_mean(flags, w_), lambda w_: 0.5], 4, w)
+    assert r["value"] == pytest.approx((0.75 + 0.5) / 2)
+    assert r["lo"] <= r["value"] <= r["hi"]
+    assert r["seed_sd"] > 0

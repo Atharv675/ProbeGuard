@@ -158,3 +158,74 @@ def _rate_stat(ya: Arr, sa: Arr, thr: float, which: str) -> Callable[[Arr], floa
         return rates(ya[ix], sa[ix], thr)[which]
 
     return stat
+
+
+# --- fast paired bootstrap with row weights (T7) -------------------------------------------
+# A cluster bootstrap resample is the same as giving every row the weight "how many times was
+# its cluster drawn". Statistics computed with weights need no copying, the scores are sorted
+# once per detector, and every detector sees the SAME resamples (paired), so differences
+# between detectors get valid CIs too.
+
+
+def cluster_weights(
+    clusters: Sequence[Any] | Arr, n_boot: int, seed: int = 0
+) -> npt.NDArray[np.float64]:
+    """[n_boot, n_rows] resample multiplicities (whole clusters drawn with replacement)."""
+    _, inv = np.unique(np.asarray(clusters), return_inverse=True)
+    k = int(inv.max()) + 1 if inv.size else 0
+    rng = np.random.default_rng(seed)
+    out = np.empty((n_boot, inv.size), np.float64)
+    for b in range(n_boot):
+        out[b] = np.bincount(rng.integers(0, k, k), minlength=k)[inv]
+    return out
+
+
+class WeightedAUROC:
+    """AUROC of fixed (y, s) under any row weights, O(n) per call (ties count one half)."""
+
+    def __init__(self, y: Sequence[bool] | Arr, s: Sequence[float] | Arr) -> None:
+        ya, sa = _xy(y, s)
+        self.order = np.argsort(sa, kind="stable")
+        _, self.starts = np.unique(sa[self.order], return_index=True)
+        self.pos = ya[self.order].astype(np.float64)
+
+    def __call__(self, w: Arr) -> float:
+        ws = np.asarray(w, dtype=np.float64)[self.order]
+        gp = np.add.reduceat(ws * self.pos, self.starts)
+        gn = np.add.reduceat(ws * (1.0 - self.pos), self.starts)
+        tp, tn = gp.sum(), gn.sum()
+        if tp <= 0 or tn <= 0:
+            return float("nan")
+        below = np.cumsum(gn) - gn
+        return float((gp * (below + 0.5 * gn)).sum() / (tp * tn))
+
+
+def weighted_mean(flags: Arr, w: Arr) -> float:
+    """Weighted share of True ``flags`` (a rate); NaN when the weights sum to 0."""
+    tot = float(np.sum(w))
+    return float(np.dot(np.asarray(flags, dtype=np.float64), w) / tot) if tot > 0 else float("nan")
+
+
+def seed_mean_ci(
+    stat_per_seed: Sequence[Callable[[Arr], float]],
+    n: int,
+    weights: npt.NDArray[np.float64],
+    alpha: float = 0.05,
+) -> dict[str, float]:
+    """Point (all weights 1), percentile CI and seed spread of the MEAN over seeds of a statistic.
+
+    Each callable computes the statistic for one seed's scores under row weights; the CI is over
+    the shared resamples in ``weights`` (so it is paired with every other detector using them).
+    """
+    ones = np.ones(n)
+    pts = np.array([f(ones) for f in stat_per_seed], dtype=np.float64)
+    boot = np.array([np.nanmean([f(w) for f in stat_per_seed]) for w in weights], dtype=np.float64)
+    boot = boot[np.isfinite(boot)]
+    lo, hi = np.quantile(boot, [alpha / 2, 1 - alpha / 2]) if boot.size else (np.nan, np.nan)
+    return {
+        "value": float(np.mean(pts)),
+        "lo": float(lo),
+        "hi": float(hi),
+        "seed_sd": float(np.std(pts, ddof=1)) if len(pts) > 1 else 0.0,
+        "n_boot_ok": int(boot.size),
+    }
