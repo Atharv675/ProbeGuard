@@ -1,0 +1,5 @@
+{
+  "read_at": "2026-12-11T22:10:09+00:00",
+  "git": "35245c0-dirty",
+  "rerun_reason": "first run died before any test metric (D: log write failure); see DECISIONS 2026-12-12"
+}

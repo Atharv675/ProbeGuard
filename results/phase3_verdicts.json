@@ -1,0 +1,28 @@
+{
+  "git": "35245c0-dirty",
+  "n_boot": 1000,
+  "shortcut_gate": "PASS",
+  "max_clean_twin_auroc": 0.6542684373059551,
+  "H2": {
+    "verdict": "SUPPORTED",
+    "part1_baseline_drop": true,
+    "baseline_standard_auroc": 0.8168652851004297,
+    "baseline_clean_twin_auroc": 0.6542684373059551,
+    "part2_matched_fewer_false_alarms": true
+  },
+  "H5": {
+    "verdict": "SUPPORTED",
+    "tpr": {
+      "linear_standard_L15": [
+        0.79192,
+        0.72613,
+        0.84292
+      ],
+      "linear_matched_L15": [
+        0.88362,
+        0.81425,
+        0.94723
+      ]
+    }
+  }
+}
