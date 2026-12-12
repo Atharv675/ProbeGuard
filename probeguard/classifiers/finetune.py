@@ -133,7 +133,7 @@ def train(
                 hist.append(
                     {
                         "step": step,
-                        "loss": float(loss),
+                        "loss": float(loss.detach()),
                         "dev_auroc": auc,
                         "seconds": round(time.monotonic() - t0, 1),
                     }
