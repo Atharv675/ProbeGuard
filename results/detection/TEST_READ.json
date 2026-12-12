@@ -1,5 +1,24 @@
 {
-  "read_at": "2026-12-11T22:10:09+00:00",
-  "git": "35245c0-dirty",
-  "rerun_reason": "first run died before any test metric (D: log write failure); see DECISIONS 2026-12-12"
+  "events": [
+    {
+      "event": "run",
+      "read_at": "2026-12-11T18:29:00+00:00",
+      "git": "35245c0-dirty",
+      "rerun_reason": null,
+      "note": "reconstructed from DECISIONS 2026-12-12 (23:59 IST); died before any test metric; the old marker format overwrote this record"
+    },
+    {
+      "event": "run",
+      "read_at": "2026-12-11T22:10:09+00:00",
+      "git": "35245c0-dirty",
+      "rerun_reason": "first run died before any test metric (D: log write failure); see DECISIONS 2026-12-12"
+    },
+    {
+      "event": "finish_only",
+      "read_at": "2026-12-12T05:21:44+00:00",
+      "git": "35245c0-dirty",
+      "rerun_reason": "T5 crashed on the one-class test SQuAD-only subset after all other tables were saved; see DECISIONS 2026-12-12",
+      "note": "reconstructed from output file times (10:51 IST); --finish-only did not write the marker then"
+    }
+  ]
 }

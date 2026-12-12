@@ -16,8 +16,8 @@ Everything here is declared before any test number is seen (DECISIONS 2026-12-11
   slice (paired), so detector differences get CIs too.
 
 Outputs under results/ (aggregated numbers only, no raw text, no suffixes). A marker file
-records that test was read; a second run refuses unless ``--rerun-reason`` is given (and that
-reason must then be logged in docs/DECISIONS.md).
+records every test read as an appended event; a second run, and ``--finish-only``, refuse unless
+``--rerun-reason`` is given (and that reason must then be logged in docs/DECISIONS.md).
 """
 
 from __future__ import annotations
@@ -395,6 +395,26 @@ def git_hash() -> str:
         return "unknown"
 
 
+def record_test_read(marker: Path, event: str, reason: str | None) -> dict[str, Any]:
+    """Append one test-read event to the marker (never overwrite earlier events). A marker in the
+    old single-event format becomes the first event."""
+    log: dict[str, Any] = {"events": []}
+    if marker.exists():
+        old = json.loads(marker.read_text("utf-8"))
+        log = old if "events" in old else {"events": [{"event": "run", **old}]}
+    log["events"].append(
+        {
+            "event": event,
+            "read_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+            "git": git_hash(),
+            "rerun_reason": reason,
+        }
+    )
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps(log, indent=2), "utf-8")
+    return log
+
+
 def run(out: Path, n_boot: int, rerun_reason: str | None) -> dict[str, Any]:
     from probeguard.evaluation import reproduction
     from probeguard.probes.train import paths
@@ -408,17 +428,7 @@ def run(out: Path, n_boot: int, rerun_reason: str | None) -> dict[str, Any]:
     dets = registry()
     scores = Scores(score_dir, pd.Index(df["id"]))
     (out / "detection").mkdir(parents=True, exist_ok=True)
-    marker.write_text(
-        json.dumps(
-            {
-                "read_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-                "git": git_hash(),
-                "rerun_reason": rerun_reason,
-            },
-            indent=2,
-        ),
-        "utf-8",
-    )
+    record_test_read(marker, "run", rerun_reason)
     thr = thresholds(df, scores, dets)
     thr.to_csv(out / "detection" / "thresholds_val.csv", index=False)
     print(f"[final] thresholds for {len(thr)} score files (val only)", flush=True)
@@ -600,7 +610,7 @@ def finish(out: Path, n_boot: int) -> dict[str, Any]:
     (out / "reproduction").mkdir(parents=True, exist_ok=True)
     rep.to_csv(out / "reproduction" / "reproduction_test.csv", index=False, float_format="%.4f")
     print("[final] T5 reproduction on test done", flush=True)
-    sc = shortcut_audit.run("test", list(SEEDS), n_boot, out / "h2")
+    sc = shortcut_audit.run("test", list(SEEDS), n_boot, out / "h2", allow_test=True)
 
     h5 = metrics[metrics["slice"].str.startswith("llmail")]
     (out / "h5").mkdir(parents=True, exist_ok=True)
@@ -629,8 +639,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--finish-only", action="store_true", help="only the last steps (see finish)")
     a = ap.parse_args(argv)
     if a.finish_only:
-        if not (a.out / "detection" / "test_metrics.csv").exists():
-            raise SystemExit("--finish-only needs the saved outputs of a run")
+        marker = a.out / "detection" / "TEST_READ.json"
+        if not (a.out / "detection" / "test_metrics.csv").exists() or not marker.exists():
+            raise SystemExit("--finish-only needs the saved outputs and marker of a run")
+        if not a.rerun_reason:
+            raise SystemExit("--finish-only reads test again: pass --rerun-reason and log it")
+        record_test_read(marker, "finish_only", a.rerun_reason)
         finish(a.out, a.n_boot)
     else:
         run(a.out, a.n_boot, a.rerun_reason)

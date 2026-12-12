@@ -174,3 +174,30 @@ def test_registry_is_fixed() -> None:
     assert "promptguard2" in names
     assert len(names) == len(set(names))
     assert all(len(d.files) in (1, 3) for d in final.registry())
+
+
+def test_test_read_marker_appends_events(tmp_path: Path) -> None:
+    marker = tmp_path / "detection" / "TEST_READ.json"
+    marker.parent.mkdir()
+    marker.write_text('{"read_at": "2026-01-01T00:00:00+00:00", "git": "x", "rerun_reason": null}')
+    log = final.record_test_read(marker, "finish_only", "why")
+    assert [e["event"] for e in log["events"]] == ["run", "finish_only"]
+    assert log["events"][0]["read_at"] == "2026-01-01T00:00:00+00:00"
+    assert final.record_test_read(marker, "run", "again")["events"][-1]["rerun_reason"] == "again"
+
+
+def test_finish_only_needs_reason(tmp_path: Path) -> None:
+    (tmp_path / "detection").mkdir()
+    (tmp_path / "detection" / "test_metrics.csv").write_text("x\n")
+    (tmp_path / "detection" / "TEST_READ.json").write_text('{"events": []}')
+    with pytest.raises(SystemExit, match="rerun-reason"):
+        final.main(["--out", str(tmp_path), "--finish-only"])
+
+
+def test_shortcut_audit_refuses_test_without_flag(tmp_path: Path) -> None:
+    from probeguard.evaluation import shortcut_audit
+
+    with pytest.raises(PermissionError):
+        shortcut_audit.run("test", [0], 10, tmp_path)
+    with pytest.raises(SystemExit):
+        shortcut_audit.main(["--split", "test"])

@@ -66,3 +66,49 @@ Short, plain-English explanations so every teammate can defend the work in a viv
 - **Why float16 and 17 layers.** Kaggle's free GPUs have no bfloat16, so we store half precision
   (the round-trip error is tested). We keep 17 of the 32 layers to fit Kaggle's 20 GB output limit.
   They include TaskTracker's probe layers and give a pool of 16 layers for the random-layer defense (D2).
+- **Checking 33 GB of downloads (2026-12-10).** Every shard carries a SHA-256 fingerprint made on
+  Kaggle. We recompute it on our disk; one changed byte would change the fingerprint, so 0 mismatches
+  over 143 shards means the copy is exact. A random, seeded sample is needed for sanity checks: our
+  first check took the first ids in sorted order, which were all one class, and gave a useless result.
+- **Correction on prefill reuse.** The "after" state comes free from the chatbot's own prefill, but
+  the TaskTracker delta also needs a "before" state from the task alone. That is one short extra pass
+  per new task (cached afterwards), and the latency test (H10) must count it.
+- **Sliding window.** Phi-3-mini only lets each token look back 2,047 tokens. For the 1,390 longest
+  prompts, the last token cannot see the start of the prompt directly, so we will report those
+  separately.
+
+### Phase 3: why we rebuilt the clean twins (2026-12-11)
+A "clean twin" is meant to differ from its attack ONLY in whether it carries an injection. Our first
+twins replaced the injection with plain prose, so a dumb text-only model (no LLM, just line counts,
+colons, markers) could tell twins from attacks 75% of the time. That means a probe could "pass" by
+detecting formatting, not intent. Version 2 copies the injection's layout (line breaks, bullets,
+headings) and only swaps the words, so layout no longer gives the answer away.
+
+### Phase 3: why the probe setting C is fixed, not tuned (2026-12-11)
+C controls how strongly logistic regression is held back from overfitting. Normally you try several
+values and keep the one that scores best on a dev split. Our dev split comes from the same attack
+sources as training, so every C scored a perfect 1.000 there, and the "best" C was random. The real
+challenge (val/test) uses attack sources the probe never saw. So we copy TaskTracker's own choice
+(C = 1.0, the scikit-learn default) and fix it in advance, which is honest and reproducible.
+
+- **Fine-tuned DeBERTa and the source shortcut (Phase 3).** Our own DeBERTa catches more TaskTracker attacks than Prompt Guard 2, but it only ever saw TaskTracker's Wikipedia-style passages as clean text, so it flags almost any other kind of text (emails, recipes, policies) as an attack. A detector is only as general as the clean examples it was trained on. The activation probes have a milder version of the same problem: benign documents full of instructions (how-tos, runbooks) look like task drift to them. This is why the brief insists on hard negatives and leave-one-dataset-out tests.
+
+- **Metric-learning probes and multi-layer ensembles (Phase 3, T4).** Besides a straight-line (logistic) probe, we trained a small neural network that maps the model's state before and after reading a document into a space where 'the task stayed the same' means 'the two points are close'; a big distance means the document hijacked the task. We also averaged the probes of several layers. Averaging layers made the in-distribution numbers better but made false alarms on other kinds of benign text worse, a reminder that a better score on one test set is not a better detector.
+
+- **Reproducing TaskTracker (Phase 3, T5).** Before claiming anything new we check that our copy of the old method gives the old numbers. Our standard probes land within about 1 point of the paper's AUROC at the middle layers. The early and last layers are 2-3 points lower, and that gap disappears when only SQuAD documents are compared, so it comes from Wikipedia-style HotpotQA documents the probe never saw in training. The official number is computed once on test in the final evaluation.
+
+- **API and dashboard pages 2-4 (Phase 3, T8-T9).** The API only reads finished results (CSV tables and stored scores); it never trains or attacks anything, and every table name is checked against a fixed list so a request can never read an arbitrary file. The Playground has an example mode (stored scores of every detector for a real example) and a text mode (the two text classifiers run live on the CPU). Probes need Phi-3, which this laptop cannot run quickly, so text mode says so instead of faking a probe score. The browser tests use a fake API so they run anywhere.
+
+### Phase 3: the final test evaluation and what it means (2026-12-12)
+- We read the test split exactly once, with one command, after fixing every threshold on val. If we
+  looked at test and then changed something, the test number would stop being an honest estimate.
+- H2 holds: a model that sees only length, position and formatting does well on the normal test
+  (AUROC 0.82) but drops to 0.65 on clean twins, and probes trained with matched negatives raise
+  far fewer false alarms on twins and look-alikes (about 2-3% vs 15%).
+- H5 "passes" its rule but the detail matters: the threshold that gives 1% false alarms on
+  TaskTracker gives 51-74% false alarms on clean LLMail emails. A detector is only as good as the
+  benign data its threshold was calibrated on, so we always report the false-alarm rate per source.
+- No detector is good at everything: probes are near perfect on TaskTracker but block most benign
+  how-to guides and emails, while Prompt Guard 2 rarely false-blocks but misses half the attacks.
+  That is the motivation for combining them in Part 2 (D1 ensemble).
+

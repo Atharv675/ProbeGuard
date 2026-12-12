@@ -139,7 +139,7 @@ def train(
                     }
                 )
                 log(
-                    f"[ft s{cfg.seed}] step {step}/{n_steps} loss {float(loss):.4f} "
+                    f"[ft s{cfg.seed}] step {step}/{n_steps} loss {float(loss.detach()):.4f} "
                     f"dev AUROC {auc:.4f}"
                 )
                 if auc > best["auroc"]:

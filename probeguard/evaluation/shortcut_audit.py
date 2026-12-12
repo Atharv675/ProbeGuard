@@ -94,7 +94,16 @@ def with_twin_position(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def run(eval_split: str, seeds: Sequence[int], n_boot: int, out_dir: Path) -> dict[str, Any]:
+def run(
+    eval_split: str,
+    seeds: Sequence[int],
+    n_boot: int,
+    out_dir: Path,
+    *,
+    allow_test: bool = False,
+) -> dict[str, Any]:
+    if eval_split == "test" and not allow_test:
+        raise PermissionError("the test audit runs only inside make eval-phase3 (final.py)")
     rs = RuntimeSettings()
     data = Path(rs.data_dir)
     act = data / "activations" / "phi3_tt_v1"
@@ -155,7 +164,7 @@ def run(eval_split: str, seeds: Sequence[int], n_boot: int, out_dir: Path) -> di
 
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="probeguard.evaluation.shortcut_audit")
-    ap.add_argument("--split", default="val", choices=["val", "test"])
+    ap.add_argument("--split", default="val", choices=["val"])  # test: make eval-phase3 only
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--out", type=Path, default=REPO_ROOT / "results" / "h2")

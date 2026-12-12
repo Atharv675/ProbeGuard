@@ -62,7 +62,7 @@ scripts/         CLI entry points
 results/         CSV + figures per hypothesis; SUMMARY.md
 tests/           unit/, integration/  (dashboard e2e lives in dashboard/e2e/)
 deploy/          docker-compose.yml + Dockerfiles
-docs/            BRIEF, PROGRESS, DECISIONS, EXPERIMENTS, LEARNING_NOTES, DATA_CARDS,
+docs/            BRIEF, PROGRESS, DECISIONS, EXPERIMENTS, LEARNING_NOTES, DATA_CARDS, IDEAS,
                  BUDGET, threat_model, ethics, (later) limitations, responsible_release, runbook
 .claude/         commands/ (status, phase-gate, cost, exp-log), agents/reviewer.md, settings.json
 ```
