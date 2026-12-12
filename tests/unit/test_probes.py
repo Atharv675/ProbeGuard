@@ -94,3 +94,19 @@ def test_fit_score_and_ensemble() -> None:
     assert info["converged"]
     e = linear.ensemble([s, 10 * s + 3])  # scale / shift do not change the z-scored mean
     assert np.allclose(e, (s - s.mean()) / s.std())
+
+
+def test_training_rows_by_sources() -> None:
+    df = _frame()
+    assert set(linear.training_rows(df, "matched")["source"]) == {"tasktracker"}
+    both = linear.training_rows(df, "standard", sources=("tasktracker", "bipia"))
+    assert "b" in set(both["id"])
+    only = linear.training_rows(df, "standard", sources=("bipia",))
+    assert list(only["id"]) == ["b"]
+
+
+def test_lodo_train_sets_hold_out_tasktracker() -> None:
+    from probeguard.probes import lodo
+
+    assert "tasktracker" not in lodo.TRAIN_SETS["bipia"]
+    assert set(lodo.TRAIN_SETS["ttbipia"]) == {"tasktracker", "bipia"}

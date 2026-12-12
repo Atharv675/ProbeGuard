@@ -37,9 +37,14 @@ class ProbeSpec:
     subsample: float = 0.9
 
 
-def training_rows(df: pd.DataFrame, kind: str, split: str = "train") -> pd.DataFrame:
-    """TaskTracker rows of ``split`` used to train a probe of ``kind``."""
-    tt = df[(df["source"] == "tasktracker") & (df["split"] == split)]
+def training_rows(
+    df: pd.DataFrame,
+    kind: str,
+    split: str = "train",
+    sources: Sequence[str] = ("tasktracker",),
+) -> pd.DataFrame:
+    """Rows of ``split`` from ``sources`` (default TaskTracker) to train a ``kind`` probe."""
+    tt = df[df["source"].isin(list(sources)) & (df["split"] == split)]
     if kind == "standard":
         return tt[tt["neg_type"] == "none"]
     if kind == "matched":
@@ -75,13 +80,17 @@ def score(model: Pipeline, x: npt.NDArray[np.float32]) -> npt.NDArray[np.float64
     return out
 
 
-def ensemble(scores: Sequence[npt.NDArray[np.float64]]) -> npt.NDArray[np.float64]:
+def ensemble(
+    scores: Sequence[npt.NDArray[np.float64]], ref: npt.NDArray[np.bool_] | None = None
+) -> npt.NDArray[np.float64]:
     """Multi-layer ensemble: mean of per-layer z-scored log-odds (z-scoring uses each layer's own
-    score spread, so no layer dominates)."""
+    score spread, so no layer dominates). ``ref`` selects the rows the mean / std come from
+    (default: all rows); pass a mask of rows that never touch val or test."""
     z = []
     for s in scores:
-        sd = float(np.std(s)) or 1.0
-        z.append((s - float(np.mean(s))) / sd)
+        r = s if ref is None else s[ref]
+        sd = float(np.std(r)) or 1.0
+        z.append((s - float(np.mean(r))) / sd)
     out: npt.NDArray[np.float64] = np.mean(np.stack(z), axis=0)
     return out
 

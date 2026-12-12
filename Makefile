@@ -6,7 +6,7 @@ CONFIG ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
         up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
-        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes shortcut-audit baselines attack defend eval \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit baselines attack defend eval \
         reproduce figures
 
 help:
@@ -118,6 +118,18 @@ classifiers-bundle:
 
 probes:
 	uv run python -X utf8 -m probeguard.probes.train
+
+probes-metric:
+	uv run python -X utf8 -m probeguard.probes.metric_train
+
+probes-ensembles:
+	uv run python -X utf8 -m probeguard.probes.ensembles
+
+probes-lodo:
+	uv run python -X utf8 -m probeguard.probes.lodo
+
+eval-phase3:
+	uv run python -X utf8 -m probeguard.evaluation.final
 
 shortcut-audit:
 	uv run python -X utf8 -m probeguard.evaluation.shortcut_audit --split val
