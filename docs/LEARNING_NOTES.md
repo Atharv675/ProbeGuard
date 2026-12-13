@@ -112,3 +112,45 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
   how-to guides and emails, while Prompt Guard 2 rarely false-blocks but misses half the attacks.
   That is the motivation for combining them in Part 2 (D1 ensemble).
 
+
+## Phase 4: attack infrastructure (T5 judge, T6 bundle)
+- The success judge has two parts. A regex checks whether the model printed our harmless canary
+  URL (string goals). A separate local model (Qwen2.5-7B) answers YES/NO for semantic goals. We
+  only trust the LLM judge if it agrees with two human annotators on 200 cases (Cohen's kappa
+  >= 0.8), because a judge that is wrong would make every attack success rate wrong.
+- Kaggle runs cost real GPU time, so before uploading we "dry run" the exact bundle inside the
+  sandbox with a tiny random model. It caught a bug where our own safety scanner rejected the
+  config file, because the config had a section literally named "suffix". We renamed the field
+  rather than weaken the scanner: safety checks should stay strict.
+- Kaggle's GPUs are shared and the T4 queue held our run for a day, so the job runner now checks
+  which hardware it actually got. It tries a tiny calculation on the GPU, because a GPU can be
+  visible but unsupported by the installed PyTorch. If that fails it uses the CPU, with a much
+  smaller smoke job. The smoke run only has to prove the machinery works (stop, resume, logs,
+  encrypted output), so a small CPU run answers that question honestly. We do not claim it says
+  anything about how strong the attack is.
+- Long CPU jobs can hit Kaggle's 12-hour limit, so the judge saves its progress after every batch
+  and can continue from a previous run's output. This is the same checkpoint-and-resume idea as
+  the attack runner.
+- TPU judge script (Phase 4, T7): a TPU is not used automatically; the code has to claim it.
+  Kaggle's guide shows the TensorFlow way. Our models are PyTorch, so we use PyTorch/XLA, which
+  sees all 8 TPU chips as one device and splits each model's weight matrices across them (tensor
+  parallelism). That is how a 7B judge fits on chips with 16 GB each.
+- TPUs compile a whole graph per tensor shape. Normal text generation grows the input by one
+  token per step, which forces a new compile every step. So we keep every shape fixed (fixed
+  batch, padded length buckets, a pre-allocated token buffer) and compile once per bucket. Unit
+  tests check that this gives exactly the same tokens as the normal generate() on small models.
+- API hardening (Phase 8, started early): logging in gives a signed token (a JWT). The server
+  checks the signature on every request, so nobody can change their role from "viewer" to "admin"
+  without the secret. Passwords are stored only as slow scrypt hashes. Rate limits stop password
+  guessing, the size limit stops huge uploads, and the audit log records who did what. None of
+  this needed a new library: Python's standard library has HMAC, scrypt and base64.
+- Attack metrics (for Phase 5): the attack success rate is only measured every few steps, so the
+  "ASR vs budget" curve holds its last measured value and is never drawn upward between points. If
+  an attack never reaches 50% success within its budget, we say "not reached, at least X
+  GPU-seconds" (censored), never a made-up number.
+- Release check (Phase 10): before anything goes public, a script lists every file git would
+  publish and blocks secrets, model weights, datasets, activations and adversarial suffixes, even
+  encrypted ones. It runs in CI, so a mistake is caught before it is pushed.
+- Resume after a crash: if Kaggle kills a session between checkpoints, the steps after the last
+  checkpoint are thrown away from the log and re-run. That way no step is counted twice and the
+  time spent is still recorded.

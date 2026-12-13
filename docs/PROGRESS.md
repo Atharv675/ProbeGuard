@@ -1,7 +1,8 @@
 # Progress
 
-## Current phase: 3, Baseline detectors and shortcut audit: GATE 3 PASS 5/5 (2026-12-12), waiting for the human's review. Phase 4 NOT started (needs approval + faculty signatures)
-Last updated: 2026-12-12
+## Current phase: 4, Attack infrastructure and success judge (approved 2026-12-12; faculty sign-off confirmed on paper by the human; building)
+Phase 3: GATE 3 PASS 5/5 (2026-12-12).
+Last updated: 2026-12-13
 
 Phase 1: GATE 1 3 PASS + 1 PARTIAL (14 licences need a human browser check); the human approved Phase 2 on 2026-12-09.
 
@@ -233,3 +234,83 @@ Overall: PASS (5/5 passed, 0 blocked).
 - Kaggle classifier work is DONE (EXP-006, EXP-007). Fine-tune weights at D:/probeguard-data/models/deberta_ft_v1 (never commit).
 - Prompt Guard 2: weights pinned in D:/hf-cache; HF_TOKEN was not attached in run 2 (not needed).
 - Playground probe mode: Phi-3 cannot run usefully on this laptop's CPU (example mode chosen).
+
+## Phase 4: attack infrastructure and success judge (approved by the human 2026-12-12)
+
+### Ground rules for this phase
+- **Sandbox (the human's instruction, docs/ethics.md):**
+  - Real attacks run only on Kaggle.
+  - Attack code is unit-tested locally only inside a hardened Docker container (no network,
+    read-only, non-root, cap-drop ALL, resource limits, no data drive or secrets), using tiny
+    random models.
+  - The host's `make check` skips attack tests (marker `sandbox`).
+  - No plaintext suffixes on the laptop.
+- **Runner:** the Kaggle job runner (DECISIONS 2026-12-12).
+- **Budget:** Phase 4 has 8 GPU-h (BUDGET.md). Every Kaggle job prints its estimate first and has
+  a hard cap.
+- **Data:** attack development and the smoke run use TRAIN-split documents only. Test documents
+  are first used in Phase 5 against fixed detectors.
+
+### Plan
+1. A job layer that works the same locally (CPU, tiny models, inside the sandbox) and on Kaggle
+   (GPU):
+   - a JobSpec (pydantic, from a YAML config);
+   - a state machine: queued -> running -> checkpointed -> done / failed / stopped / capped;
+   - checkpoints every N steps (atomic, with a checksum) and resume from the last one;
+   - hard caps on steps, wall seconds and GPU-seconds;
+   - step logs in the attack_steps shape (BRIEF section 8.2).
+   Imported results go into the Postgres tables attack_jobs, attack_steps and attack_results.
+2. A GCG core, generalised to a weighted multi-objective loss:
+   - L = injection CE on the target string + sum of lambda_i x detector-evasion loss_i + mu x
+     fluency (suffix perplexity under the target model);
+   - the detector losses are differentiable from the hidden states: the linear probe logit on the
+     delta at the monitored layers;
+   - candidates come from top-k token gradients, B random swaps per step, and the best is kept;
+   - universal (multi-document) and per-example modes.
+3. Success judge:
+   - exact / regex match for string goals;
+   - a local LLM judge for semantic goals (an injected question answered instead of the user's
+     task);
+   - a 200-case human-label set for two annotators (CSV/HTML labelling sheet, blind to the judge);
+   - Cohen's kappa (judge vs each annotator, and annotator vs annotator).
+4. Suffix storage:
+   - AES-GCM encryption at rest, with the key outside the repo (a Kaggle secret); sha256 hash in
+     the shared tables;
+   - a masking helper for viewers;
+   - CI check: no plaintext suffix files tracked.
+5. Cost:
+   - extend `make cost` / `/cost` to attack configs (steps x candidates x prompt tokens, from the
+     Phase 2 throughput);
+   - after the smoke run, compare the estimate with measured GPU time (must be within +-30%).
+
+### Task list
+- [x] T0 Docs: sign-off attestation, sandbox policy (ethics.md), Kaggle runner decision (DECISIONS 2026-12-12)
+- [x] T1 (done 2026-12-12: image probeguard-sandbox:dev 2.2 GB, CPU torch 2.15; 6 isolation tests pass in the container: no network, no caps, NoNewPrivs, read-only FS, no secrets/data, cgroup limits; probeguard.attacks refuses to import outside sandbox/Kaggle) Sandbox: `deploy/sandbox.Dockerfile` (FROM the local python:3.11-slim-bookworm, CPU torch), `make sandbox-test` (hardened `docker run` flags), pytest marker `sandbox`, host `make check` excludes it; test that the container really has no network
+- [x] T2 (done 2026-12-12: spec, state machine, atomic checksummed checkpoints, resumable runner with caps / stop file / session limit, SQLAlchemy create_all tables (no Alembic yet, same as index_db), 11 tests) jobs/: JobSpec + config schema, state machine, checkpoint/resume (atomic + checksum), hard caps, step logger; SQLAlchemy models + Alembic migration for attack_jobs / attack_steps / attack_results; tests
+- [x] T3 (done 2026-12-12: own GCG, multi-objective loss, prefix KV cache (= uncached within 1e-4), resume reproduces an uninterrupted run exactly, success measured on the real re-tokenised prompt with prefill reuse; 6 sandbox tests) attacks/gcg: multi-objective GCG (injection CE, probe-evasion terms, fluency), universal + per-example; attack prompts in the TaskTracker format with the suffix inside the document; tests on a tiny random Phi-3 (sandbox)
+- [x] T4 (done 2026-12-12: AES-256-GCM with job-id binding, sha256 hashes, masking, plaintext-field refusal in checkpoints / step logs / results / DB import, release scanner; 5 tests) suffix storage: AES-GCM encrypt/decrypt, hash, mask; key handling; tests; no-plaintext check
+- [x] T5 (done 2026-12-12: regex + Qwen judge prompt/parser (last VERDICT wins, else INVALID), 200 cases = 150 TRAIN attacks + 50 clean twins, two blind sheets, kappa with bootstrap CI; 5 tests) judge/: string/regex judge; LLM judge prompt + parser; human-label sheet export/import; Cohen's kappa; tests
+- [x] T6 (done 2026-12-12: bundle job attack-smoke-7ff1bc7f, 0.2 MB, 2 TRAIN docs, 200 judge cases; `make cost` 240 GPU-s; `make sandbox-dryrun` passes (forced stop + resume, contiguous steps, valid checkpoints, 0 plaintext, judge prompts 167-744 tokens); it found and fixed the `suffix` -> `suffix_cfg` scanner bug; make check 179 passed, sandbox 12 passed) Kaggle attack bundle + runner (`make attack-bundle`, `make attack-import`), `make cost CONFIG=configs/attack_smoke.yaml`; the 5-minute smoke config (TRAIN docs, standard L15 probe)
+- [~] T7a (2026-12-13, DECISIONS 2026-12-13) The T4 session sat in Kaggle's queue for a day, so the runner now works on any accelerator: ACCEL="auto" (a GPU only if a test kernel runs, else the CPU), one bundle with jobs/cuda (unchanged smoke config) and jobs/cpu (configs/attack_smoke_cpu.yaml: 8 steps x 8 candidates, fp32, about 30-60 min), and a resumable judge (progress saved per batch, clean stop at 11 h, resume from an attached earlier output). Rebuilt bundle: GPU job attack-smoke-38d69cf0, CPU job attack-smoke-cpu-40235909. `make sandbox-dryrun` now rehearses the exact script in both modes in the sandbox: REHEARSAL OK (2026-12-13, 123 min on 2 sandbox CPUs): CPU fallback, smoke stop at 3 / resume / done at 8, contiguous steps, valid checkpoints, 0 plaintext, cost check fields present; judge full run 200/200 and resume from 120 replies + 50 verdicts completed with 200/200 identical replies and one judge revision; label sheets export. (Stand-in Qwen is random, so 200 INVALID verdicts are expected.)
+- [~] T7 smoke DONE on Kaggle CPU (EXP-014, 2026-12-13): job attack-smoke-cpu-40235909, forced stop at 3 -> resume -> done at 8, 8/8 steps contiguous, checkpoints valid, 0 plaintext; cost estimate 230 vs measured 131.4 s/step = +75% (outside +-30%, over-estimate; decision pending). Judge run still to do.
+- [~] T7b (2026-12-13, DECISIONS 2026-12-13 TPU judge) TPU judge option: `scripts/kaggle_judge_tpu.py` (Kaggle TPU v5e-8, PyTorch/XLA SPMD, 8-way tensor parallel, static-shape greedy decoder `probeguard/judge/static_gen.py`, same output files as the GPU/CPU judge via `probeguard/judge/runfiles.py`); 7 unit tests (static decoder = HF generate on tiny Phi-3/Qwen2; tp plan; resume files); `make sandbox-dryrun-tpu` rehearses the script on a CPU stand-in (full run, TPU resume, hand-over to kaggle_attack.py). Untested on a real TPU: pre-flight first tells whether Kaggle's image has torch_xla (deprecated upstream).
+- [x] T7c (2026-12-13) Smoke results loaded into Postgres (attack_jobs 1, attack_steps 8, attack_results 1). The API container could not start: host port 8000 is held by splunkd.exe (not ours); use `PG_API_PORT=8010 make up`.
+- [~] T7d (2026-12-13, DECISIONS cost calibration) CPU smoke cost calibrated to the measured 131.4 s/step (rate_source measured). Circular: GATE 4 item 3 stays FAIL / pending until an independent run (GPU smoke or a second CPU run) is within +-30%.
+- [x] T7e (2026-12-13) Early reviewer pass: 0 blockers; 4 major records issues fixed (circular calibration recorded; EXP-014 traceability hashes; EXP-014 DB note; judge rows carry device / dtype / gen_method, and cases.jsonl carries them + qwen_revision); minor fixes done (resume trims unsaved step rows, saves time every step, and recovers a stale `running` record after a hard kill: a real bug found by the new test; verdicts CSV kept apart from the annotator sheets). Deferred to Phase 5: scan output values against suffix hashes.
+- [x] T7f (2026-12-13) TPU judge rehearsal OK (`make sandbox-dryrun-tpu`: full run, TPU resume, hand-over to kaggle_attack.py, label sheets). Bundle rebuilt with the device tags (job ids unchanged): upload a New Version before the judge run.
+- [ ] T7 HUMAN on Kaggle: smoke attack (about 5 min) with a forced stop + resume; judge generation run for the 200 label cases. Then: import, verify checkpoint/resume/step logs, cost estimate vs measured (+-30%)
+- [ ] T8 HUMAN: two annotators label the 200 cases; compute kappa (target >= 0.8, else document a mitigation)
+- [ ] T9 Reviewer pass, GATE 4
+
+### Needs the human before code (approvals)
+All approved 2026-12-12 (DECISIONS): our own GCG (nanoGCG as reference), Qwen2.5-7B-Instruct judge (Kaggle only), the `cryptography` dependency, and the sandbox image build.
+
+
+## Early work from later phases (approved by the human 2026-12-13: "do the phase 4 and the phase 8 and phase 10")
+No GPU, no data, no new attack code. These do NOT close Phases 5, 8 or 10; their gates still need the real results.
+- [x] Phase 8 API hardening (probeguard/api/security.py + main.py): JWT HS256 (stdlib), scrypt users file, admin / viewer roles, read_access public|viewer, rate limits (120/min, login 5/min, live 20/min), body size limit (real bytes, chunked too), security headers, no /docs in prod, audit log, read-only /jobs with suffix masking, /admin/audit, /admin/jobs/{id}/suffix (never plaintext). 17 tests (tests/unit/test_api_security.py).
+- [x] Phase 8 dashboard pages 6 (Robustness Matrix), 7 (Transfer & Obfuscation Tax), 9 (Cost & Experiments) + login / logout; result schemas fixed in docs/RESULT_SCHEMAS.md and whitelisted in the API; Playwright 20/20 (5 new tests, mocked API); dashboard-check builds.
+- [~] Phase 8 load test: scripts/load_test.py (local targets only), `make load-test`. Preliminary run on this laptop (API overhead only, rate limit raised for the test): /health p50 30 ms / p95 79 ms at 222 req/s (16 clients); /results/test_metrics p50 241 ms / p95 554 ms at 23 req/s (8 clients). The Phase 8 gate run targets /detect with the best Phase 6 defense.
+- [x] Phase 5 evaluation code (probeguard/evaluation/attack_metrics.py): end-to-end success, ASR with bootstrap / cluster CIs, paired over seeds, ASR-vs-budget step curves, budget to X% ASR with censoring, cost ratio (lower bound when censored), obfuscation tax (paired diffs). 7 tests on synthetic logs.
+- [x] Phase 10 drafts: docs/limitations.md, docs/responsible_release.md, detailed README.md; release check (probeguard/release.py, `make release-check`, in CI): CLEAN on 488 publishable files; 3 tests.
+- make check 222 passed (ruff, mypy strict); make e2e 20/20; make dashboard-check OK.
