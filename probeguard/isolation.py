@@ -18,16 +18,26 @@ import os
 from pathlib import Path
 
 
+# Small seams so tests can fake the platform without patching the global ``os`` / ``pathlib``
+# (setting ``os.name = "nt"`` on Linux makes every ``Path()`` a WindowsPath and crashes pytest).
+def _is_posix() -> bool:
+    return os.name == "posix"
+
+
+def _exists(path: str) -> bool:
+    return Path(path).exists()
+
+
+def _is_dir(path: str) -> bool:
+    return Path(path).is_dir()
+
+
 def in_sandbox() -> bool:
-    return (
-        os.environ.get("PROBEGUARD_SANDBOX") == "1"
-        and os.name == "posix"
-        and Path("/.dockerenv").exists()
-    )
+    return os.environ.get("PROBEGUARD_SANDBOX") == "1" and _is_posix() and _exists("/.dockerenv")
 
 
 def on_kaggle() -> bool:
-    return "KAGGLE_KERNEL_RUN_TYPE" in os.environ and Path("/kaggle").is_dir()
+    return "KAGGLE_KERNEL_RUN_TYPE" in os.environ and _is_dir("/kaggle")
 
 
 def isolated() -> bool:
