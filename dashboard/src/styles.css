@@ -48,3 +48,8 @@ th, td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: lef
 .slider input { width: 320px; }
 textarea { width: 100%; font: inherit; }
 main .controls { margin: 8px 0; }
+.auth { display: flex; gap: 6px; align-items: center; }
+.auth input { font: inherit; width: 110px; }
+.note { color: var(--muted); font-size: 0.85rem; }
+.exportlist { columns: 2; list-style: none; padding: 0; margin: 0; }
+.exportlist li { margin: 4px 0; }

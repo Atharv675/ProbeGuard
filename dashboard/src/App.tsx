@@ -5,12 +5,67 @@ import { PAGES, type PageDef } from "./pages";
 import { ShortcutAudit } from "./pages/ShortcutAudit";
 import { Playground } from "./pages/Playground";
 import { DetectionQuality } from "./pages/DetectionQuality";
+import { Robustness } from "./pages/Robustness";
+import { Transfer } from "./pages/Transfer";
+import { Cost } from "./pages/Cost";
+import { getSession, login, setSession, type Session } from "./api";
 
 const BUILT: Record<string, () => JSX.Element> = {
   "/shortcut-audit": ShortcutAudit,
   "/playground": Playground,
   "/detection-quality": DetectionQuality,
+  "/robustness": Robustness,
+  "/transfer": Transfer,
+  "/cost": Cost,
 };
+
+/** Login / logout (JWT in sessionStorage). Viewers see masked suffixes; admins see hashes. */
+function Auth() {
+  const [session, setS] = useState<Session | null>(getSession);
+  const [open, setOpen] = useState(false);
+  const [user, setUser] = useState("");
+  const [pw, setPw] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    const on = () => setS(getSession());
+    window.addEventListener("pg-session", on);
+    return () => window.removeEventListener("pg-session", on);
+  }, []);
+  if (session)
+    return (
+      <span className="auth">
+        <span className="pill ok" data-testid="auth-role">
+          {session.user} ({session.role})
+        </span>
+        <button onClick={() => setSession(null)}>Log out</button>
+      </span>
+    );
+  if (!open) return <button onClick={() => setOpen(true)}>Log in</button>;
+  return (
+    <form
+      className="auth"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setErr("");
+        login(user, pw)
+          .then(() => {
+            setPw("");
+            setOpen(false);
+          })
+          .catch((x: Error) => setErr(x.message));
+      }}
+    >
+      <input aria-label="Username" placeholder="user" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="username" />
+      <input aria-label="Password" placeholder="password" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" />
+      <button type="submit">Log in</button>
+      {err && (
+        <span className="pill bad" role="alert">
+          {err}
+        </span>
+      )}
+    </form>
+  );
+}
 
 type Theme = "light" | "dark";
 
@@ -70,6 +125,7 @@ function Header({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
       <span className={`pill ${health.isError ? "bad" : "ok"}`} data-testid="api-status">
         {apiLabel}
       </span>
+      <Auth />
       <button onClick={onToggle} aria-label="Toggle theme">
         {theme === "dark" ? "Light" : "Dark"}
       </button>
