@@ -1,6 +1,6 @@
 # Ethics and Safety Plan: ProbeGuard
 
-**Status:** DRAFT, awaiting faculty sign-off (required before Phase 4, the first attack code).
+**Status:** SIGNED on paper by the faculty guide (the human confirmed this on 2026-12-12, DECISIONS 2026-12-12). The team keeps the signed paper copy and fills in the names and dates in the table below.
 **Version:** 0.1 (2026-12-07)
 
 ## Purpose
@@ -46,6 +46,28 @@ be called robust. The rules below keep that work contained.
 - Raw datasets, model weights, activation caches and suffixes are never committed to git
   (`.gitignore` and a pre-commit block enforce this).
 - Secrets live only in `.env`, which is git-ignored.
+
+## Execution sandbox (added 2026-12-12, the human's instruction)
+
+Anything that runs attack logic must run in a strictly hardened sandbox that cannot affect the
+team's laptop:
+
+1. **Real attacks run only on Kaggle**, in Kaggle's remote, isolated notebook containers on Kaggle
+   GPUs. This covers GCG against Phi-3 and every optimised suffix. Nothing in an attack job runs on
+   the laptop. Attack sessions run with internet off wherever the weights can be attached as Kaggle
+   inputs.
+2. **Locally, attack code is only unit-tested, and only inside a hardened Docker container:**
+   - no network (`--network none`), read-only root filesystem, a non-root user, all Linux
+     capabilities dropped and `no-new-privileges`;
+   - CPU, memory and process-count limits;
+   - the repo mounted read-only and a throwaway tmpfs for scratch;
+   - no data drive and no secrets mounted.
+
+   These tests use tiny randomly initialised models, so they produce no meaningful suffixes. The
+   host's `make check` does not run attack tests.
+3. **Raw suffixes never sit on the laptop in plain text.** Results come back encrypted, with hashes
+   in the shared tables. Who may decrypt them, and where, is decided before the Attack Lab reveal
+   button is built (Phase 5).
 
 ## Sign-off
 I have read this plan and `docs/threat_model.md` and approve attack work starting in Phase 4.

@@ -1,6 +1,6 @@
 # Threat Model: ProbeGuard
 
-**Status:** DRAFT, awaiting faculty sign-off (required before Phase 4, the first attack code).
+**Status:** SIGNED on paper by the faculty guide (the human confirmed this on 2026-12-12, DECISIONS 2026-12-12). The team keeps the signed paper copy and fills in the names and dates in the table below.
 **Version:** 0.1 (2026-12-07)
 
 ## 1. System under study

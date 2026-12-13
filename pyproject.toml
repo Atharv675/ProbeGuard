@@ -41,6 +41,11 @@ db = [
   "alembic>=1.13",
   "psycopg[binary]>=3.1",
 ]
+# Phase 4+ attack infrastructure: AES-GCM suffix encryption at rest. Approved 2026-12-12
+# (not in BRIEF section 9; DECISIONS 2026-12-12). Installed with: uv sync --extra attack
+attack = [
+  "cryptography>=42",
+]
 # Phase 4+ (job queue, tracking). Installed with: uv sync --extra infra  (ask first)
 infra = [
   "sqlalchemy>=2.0",
@@ -110,6 +115,7 @@ markers = [
   "integration: needs docker services (postgres/redis/mlflow)",
   "gpu: needs a CUDA GPU",
   "data: needs the built datasets under PROBEGUARD_DATA_DIR (make data)",
+  "sandbox: attack code; runs ONLY inside the hardened sandbox container (make sandbox-test)",
 ]
 
 [tool.coverage.run]

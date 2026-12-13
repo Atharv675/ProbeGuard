@@ -1785,6 +1785,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+attack = [
+    { name = "cryptography" },
+]
 data = [
     { name = "huggingface-hub" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1834,6 +1837,7 @@ requires-dist = [
     { name = "accelerate", marker = "extra == 'ml'", specifier = ">=0.33" },
     { name = "alembic", marker = "extra == 'db'", specifier = ">=1.13" },
     { name = "alembic", marker = "extra == 'infra'", specifier = ">=1.13" },
+    { name = "cryptography", marker = "extra == 'attack'", specifier = ">=42" },
     { name = "fastapi", specifier = ">=0.111" },
     { name = "huggingface-hub", marker = "extra == 'data'", specifier = ">=0.24" },
     { name = "mlflow", marker = "extra == 'infra'", specifier = ">=2.14" },
@@ -1859,7 +1863,7 @@ requires-dist = [
     { name = "transformers", marker = "extra == 'ml'", specifier = ">=4.44" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
 ]
-provides-extras = ["data", "ml", "db", "infra"]
+provides-extras = ["data", "ml", "db", "attack", "infra"]
 
 [package.metadata.requires-dev]
 dev = [
