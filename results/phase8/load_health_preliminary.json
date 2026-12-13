@@ -1,0 +1,18 @@
+{
+  "url": "http://127.0.0.1:8010",
+  "path": "/health",
+  "method": "GET",
+  "requests": 2000,
+  "concurrency": 16,
+  "wall_s": 9.01,
+  "throughput_rps": 221.9,
+  "p50_ms": 30.43,
+  "p95_ms": 79.37,
+  "p99_ms": 148.39,
+  "mean_ms": 37.89,
+  "status_codes": {
+    "200": 2000
+  },
+  "transport_errors": 0,
+  "at": "2026-12-13T12:00:25Z"
+}

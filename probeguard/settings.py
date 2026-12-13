@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt
+from pydantic import BaseModel, Field, NonNegativeFloat, NonNegativeInt, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -86,6 +86,16 @@ class RuntimeSettings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://localhost:8090"]
     )
+    # --- API security (Phase 8). The JWT secret lives only in the environment / human-owned .env.
+    jwt_secret: SecretStr | None = None
+    users_file: Path | None = None  # JSON with scrypt hashes (git-ignored)
+    audit_log: Path | None = None  # append-only JSON lines; None = in memory only
+    read_access: Literal["public", "viewer"] = "public"  # "viewer" = reads need a token too
+    token_ttl_s: int = Field(default=3600, ge=60, le=86_400)
+    rate_limit_per_min: int = Field(default=120, ge=1)  # every route, per client
+    login_rate_limit_per_min: int = Field(default=5, ge=1)  # per client IP (brute force)
+    live_detect_rate_limit_per_min: int = Field(default=20, ge=1)  # CPU-heavy live classifiers
+    max_body_bytes: int = Field(default=64 * 1024, ge=1024)
 
 
 def apply_hf_home(settings: RuntimeSettings) -> None:

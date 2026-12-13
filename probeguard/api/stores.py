@@ -33,6 +33,14 @@ RESULT_TABLES: dict[str, str] = {
     "h5": "h5/llmail_test.csv",
     "reproduction_test": "reproduction/reproduction_test.csv",
     "reproduction_val": "reproduction/reproduction_val.csv",
+    # Phases 5-9 (schemas in docs/RESULT_SCHEMAS.md); 404 "not produced yet" until they exist.
+    "robustness_matrix": "robustness/matrix.csv",
+    "asr_budget": "robustness/asr_budget.csv",
+    "adv_rounds": "robustness/adv_training_rounds.csv",
+    "transfer_matrix": "transfer/matrix.csv",
+    "human_vs_optimised": "transfer/human_vs_optimised.csv",
+    "obfuscation_tax": "h9/obfuscation_tax.csv",
+    "latency": "h10/latency.csv",
 }
 JSON_TABLES: dict[str, str] = {
     "verdicts": "phase3_verdicts.json",
@@ -273,3 +281,60 @@ def load_example_store(data_dir: Path, results_dir: Path) -> ExampleStore:
         for d in final.registry()
     ]
     return ExampleStore(frame, texts, data_dir / "scores" / "phi3_tt_v1", thr, dets, layers)
+
+
+class JobsStore:
+    """Attack-job summaries written by `make attack-import` (results/phase4/*_summary.json).
+
+    Read-only. Suffixes are never stored in plaintext (docs/ethics.md); a viewer sees the masked
+    form, an admin additionally sees the full sha256. Nothing here can launch or stop a job: jobs
+    run only as Kaggle bundles.
+    """
+
+    def __init__(self, results_dir: Path) -> None:
+        self.dir = results_dir
+
+    def _load(self) -> list[dict[str, Any]]:
+        out = []
+        for p in sorted(self.dir.glob("phase*/*_summary.json")):
+            try:
+                out.append(json.loads(p.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError):
+                continue
+        return out
+
+    @staticmethod
+    def _row(s: dict[str, Any], admin: bool) -> dict[str, Any]:
+        from probeguard.suffixes import mask
+
+        v, sess = s.get("verify", {}), s.get("session_report", {})
+        h = s.get("suffix_hash")
+        row = {
+            "job_id": v.get("job_id"),
+            "status": v.get("status"),
+            "device": sess.get("device"),
+            "hardware": sess.get("hardware"),
+            "sessions": v.get("sessions"),
+            "steps_logged": v.get("steps_logged"),
+            "last_step": v.get("last_step"),
+            "gpu_seconds": v.get("gpu_seconds"),
+            "gpu_hours_used": sess.get("gpu_hours_used"),
+            "end_to_end_asr": s.get("end_to_end_asr"),
+            "injection_rate": s.get("injection_rate"),
+            "n_documents": s.get("n_documents"),
+            "cost": s.get("cost"),
+            "history": v.get("history"),
+            "suffix": mask(h) if h else None,
+        }
+        if admin:
+            row["suffix_hash"] = h
+        return row
+
+    def listing(self, admin: bool) -> list[dict[str, Any]]:
+        return [self._row(s, admin) for s in self._load()]
+
+    def get(self, job_id: str, admin: bool) -> dict[str, Any]:
+        for s in self._load():
+            if s.get("verify", {}).get("job_id") == job_id:
+                return self._row(s, admin)
+        raise KeyError(job_id)

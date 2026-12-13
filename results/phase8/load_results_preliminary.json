@@ -1,0 +1,18 @@
+{
+  "url": "http://127.0.0.1:8010",
+  "path": "/results/test_metrics",
+  "method": "GET",
+  "requests": 300,
+  "concurrency": 8,
+  "wall_s": 12.99,
+  "throughput_rps": 23.1,
+  "p50_ms": 240.62,
+  "p95_ms": 553.68,
+  "p99_ms": 784.97,
+  "mean_ms": 274.74,
+  "status_codes": {
+    "200": 300
+  },
+  "transport_errors": 0,
+  "at": "2026-12-13T12:00:39Z"
+}
