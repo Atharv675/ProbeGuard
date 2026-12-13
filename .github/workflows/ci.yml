@@ -13,8 +13,9 @@ jobs:
         with:
           python-version: "3.11"
       # data + ml (CPU torch from the PyTorch CPU index) + db: mypy and the unit tests import them
-      - run: uv sync --group dev --extra data --extra ml --extra db
+      - run: uv sync --group dev --extra data --extra ml --extra db --extra attack
       - run: make check
+      - run: make release-check
 
   dashboard:
     runs-on: ubuntu-latest
