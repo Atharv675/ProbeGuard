@@ -3,10 +3,11 @@
 
 COMPOSE := docker compose -f deploy/docker-compose.yml
 CONFIG ?=
+DIR ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
         up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
-        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit baselines attack defend eval \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
         reproduce figures
 
 help:
@@ -20,14 +21,14 @@ help:
 
 # ---- environment (DOWNLOADS: needs approval) ---------------------------------------------------
 setup:
-	uv sync --group dev --extra data --extra ml --extra db
+	uv sync --group dev --extra data --extra ml --extra db --extra attack
 	npm --prefix dashboard ci
 	-uv run pre-commit install
 	@echo "(pre-commit hooks install only after you run git init - rerun make setup then)"
 
 # ---- quality -----------------------------------------------------------------------------------
 check: lint typecheck
-	uv run pytest -m "not integration and not gpu and not data" -q
+	uv run pytest -m "not integration and not gpu and not data and not sandbox" -q
 
 lint:
 	uv run ruff check .
@@ -41,7 +42,7 @@ typecheck:
 	uv run mypy
 
 test:
-	uv run pytest -m "not integration and not gpu and not data" --cov --cov-report=term-missing
+	uv run pytest -m "not integration and not gpu and not data and not sandbox" --cov --cov-report=term-missing
 
 integration:
 	uv run pytest -m integration -q
@@ -134,5 +135,42 @@ eval-phase3:
 shortcut-audit:
 	uv run python -X utf8 -m probeguard.evaluation.shortcut_audit --split val
 
+# Hardened sandbox for attack code (docs/ethics.md). sandbox-build downloads packages into the
+# image (approved 2026-12-12); sandbox-test runs pytest -m sandbox with no network, read-only.
+sandbox-build:
+	uv run python scripts/sandbox_run.py build
+
+sandbox-test:
+	uv run python scripts/sandbox_run.py test
+
+sandbox-dryrun:
+	uv run python scripts/sandbox_run.py dryrun
+
+sandbox-dryrun-tpu:
+	uv run python scripts/sandbox_run.py dryrun-tpu
+
+# Phase 4 Kaggle job runner (DECISIONS 2026-12-12). attack-bundle -> upload the zip as a PRIVATE
+# Kaggle dataset, run scripts/kaggle_attack.py there (MODE smoke / judge), download, then import.
+JOBS := uv run python -X utf8 -m probeguard.jobs.cli
+attack-bundle:
+	$(JOBS) bundle $(if $(CONFIG),--config $(CONFIG),)
+
+attack-import:
+	$(JOBS) import --dir $(DIR)
+
+judge-sheets:
+	$(JOBS) sheets --dir $(DIR)
+
+judge-kappa:
+	$(JOBS) kappa
+
 baselines attack defend eval reproduce figures:
 	uv run probeguard future $@
+
+# Phase 10: nothing secret or heavy in the public repo (reads git, never writes it).
+release-check:
+	uv run python -m probeguard.release
+
+# Phase 8: API load test against a LOCAL API (start it with a raised rate limit; see the script).
+load-test:
+	uv run python scripts/load_test.py --path /health --requests 2000 --concurrency 16
