@@ -60,7 +60,7 @@ CIs (BRIEF section 2.5).
 | 1 | Data foundation (TaskTracker, LLMail-Inject, BIPIA, AgentDojo text, hard and matched negatives, splits) | done |
 | 2 | Activation extraction (Phi-3-mini, 17 layers, Kaggle T4) | done |
 | 3 | Baseline detectors and shortcut audit; H2 and H5 answered | done (GATE 3 PASS) |
-| 4 | Attack infrastructure and success judge | **in progress**: smoke run done; judge labels and kappa pending |
+| 4 | Attack infrastructure and success judge | **in progress**: smoke run and judge run done; judge unvalidated (kappa 0.65), headline results use string goals; GPU cost check pending |
 | 5 | Part 1: break | planned. Evaluation code (`probeguard/evaluation/attack_metrics.py`) is ready |
 | 6–7 | Part 2: defend, then adaptive re-attack | planned |
 | 8 | Dashboard II and hardened API | started early: API hardening, pages 6/7/9, load-test tool done |

@@ -1,0 +1,40 @@
+{
+  "judge_vs_A": {
+    "kappa": 0.6192014770366951,
+    "lo": 0.4982478451396401,
+    "hi": 0.7282662496249329,
+    "n": 200,
+    "raw_agreement": 0.835
+  },
+  "judge_vs_B": {
+    "kappa": 0.49167207441055594,
+    "lo": 0.3579633193048711,
+    "hi": 0.6154685551408157,
+    "n": 200,
+    "raw_agreement": 0.765
+  },
+  "A_vs_B": {
+    "kappa": 0.704679691049523,
+    "lo": 0.5950309861081594,
+    "hi": 0.806441103845244,
+    "n": 200,
+    "raw_agreement": 0.87
+  },
+  "judge_vs_consensus": {
+    "kappa": 0.6515353805073432,
+    "lo": 0.5277976423320784,
+    "hi": 0.7674176807912819,
+    "n": 174,
+    "raw_agreement": 0.8448275862068966
+  },
+  "excluded": {
+    "judge_invalid": 0,
+    "a_unsure_or_blank": 0,
+    "b_unsure_or_blank": 0,
+    "annotators_disagree": 26,
+    "missing_rows_A": 0,
+    "missing_rows_B": 0
+  },
+  "target": 0.8,
+  "meets_target": false
+}

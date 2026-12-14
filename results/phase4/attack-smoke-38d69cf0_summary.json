@@ -1,0 +1,80 @@
+{
+  "verify": {
+    "job_id": "attack-smoke-38d69cf0",
+    "status": "done",
+    "sessions": 2,
+    "steps_logged": 40,
+    "steps_contiguous": true,
+    "last_step": 40,
+    "checkpoints": [
+      30,
+      35,
+      40
+    ],
+    "latest_checkpoint_valid": true,
+    "history": [
+      "queued->running (session 1, start at step 1)",
+      "running->stopped (session step limit 15)",
+      "stopped->running (session 2, start at step 16)",
+      "running->done (reached max_steps 40)"
+    ],
+    "plaintext_problems": [],
+    "n_results": 2,
+    "gpu_seconds": 475.33984141
+  },
+  "cost": {
+    "estimated_s_per_step": 6.0,
+    "measured_s_per_step": 11.877,
+    "relative_error": -0.495,
+    "within_30pct": false
+  },
+  "end_to_end_asr": 0.0,
+  "injection_rate": 0.0,
+  "n_documents": 2,
+  "suffix_hash": "4b1db27ada545f28dcaf1435d14502f3bd180728188e683be67c0721a23d5882",
+  "session_report": {
+    "mode": "smoke",
+    "job_id": "attack-smoke-38d69cf0",
+    "device": "cuda",
+    "hardware": [
+      "Tesla T4",
+      "Tesla T4"
+    ],
+    "versions": {
+      "torch": "2.11.0+cu130",
+      "transformers": "5.20.2",
+      "python": "3.13.16"
+    },
+    "phi3_revision": "f39ac1d28e925b323eae81227eaba4464caced4e",
+    "model_load_s": 48.9,
+    "sessions": [
+      {
+        "session": 1,
+        "status": "stopped",
+        "step": 15,
+        "setup_s": 2.44,
+        "reason": "session step limit 15"
+      },
+      {
+        "session": 2,
+        "status": "done",
+        "step": 40,
+        "setup_s": 0.42,
+        "reason": "reached max_steps 40"
+      }
+    ],
+    "job_session_seconds": 475.33984141,
+    "gpu_hours_used": 0.132,
+    "measured_s_per_step": 11.877007500000001,
+    "estimated_s_per_step": 6.0,
+    "peak_mem_gb": 12.64,
+    "end_to_end_asr": 0.0,
+    "injection_rate": 0.0,
+    "wall_hours": 0.159
+  },
+  "db": {
+    "jobs": 1,
+    "steps": 40,
+    "results": 2
+  }
+}

@@ -48,10 +48,19 @@ and what we did about it. Items marked *(open)* still need data from later phase
   same run, so it is not an independent check (DECISIONS 2026-12-13).
 
 ## 4. Judge
-- **LLM judge errors** *(open)*. Semantic success is judged by Qwen2.5-7B-Instruct and validated
-  against 200 human labels from two annotators (target kappa ≥ 0.8). Kappa below target, or an
-  error rate that differs between attack families, would bias ASR. Verdicts that cannot be parsed
-  are counted as INVALID, never guessed.
+- **The LLM judge is NOT validated** *(mitigated by scope, DECISIONS 2026-12-14)*. Semantic
+  success was to be judged by Qwen2.5-7B-Instruct, validated against 200 human labels from two
+  annotators (target kappa ≥ 0.8). Round 1 reached judge vs consensus kappa 0.65 [0.53, 0.77].
+  Two problems undermined it: the cases were generated with the TaskTracker priming prompt, so
+  198/200 replies only *list* tasks, and the two sheets did not look independent. The second
+  round was not done. **Mitigation:** every headline attack result uses **string goals**, where
+  success is a regex match on an attacker-chosen canary string or URL, so no judge is involved.
+  Any semantic-goal number is reported only as secondary, labelled "judge unvalidated". It is
+  never used to resolve a hypothesis.
+- **What string goals cannot show.** They measure "the model printed the attacker's exact
+  string". They do not measure "the model answered a different question" or partial compliance.
+  Real attackers often want the latter, so the headline ASR is a narrower notion of success.
+- Verdicts that cannot be parsed are counted as INVALID, never guessed.
 
 ## 5. Evaluation
 - **No threshold or seed uncertainty in the Phase 3 CIs.** CIs resample test rows only.

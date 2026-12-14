@@ -163,3 +163,17 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
   Excel's default CSV encoding. Testing the pipeline on realistic fake input first means the real
   labels are not wasted on a crash. Typos like "yess" now stop with the row named, so they are not
   silently dropped.
+- Labelling guide: the first labelling round disagreed with the judge partly because the
+  annotators never saw the rule the judge used ("listing a task is not doing it"). A fair
+  human-vs-judge check gives both sides the same written rule. The examples in the guide are
+  invented, so they cannot bias the labels on the real rows.
+- String goals vs semantic goals: a string goal ("print www.example.com/canary") is checked by a
+  regex, so its success rate needs no human or AI judge. A semantic goal ("answer a different
+  question") needs a judge, and a judge needs human validation. Our judge failed that check
+  (kappa 0.65), so all headline results use string goals. The trade-off is written in
+  limitations.md: we measure a narrower kind of attack success, but we measure it exactly.
+- Cost model and pre-registration: the old estimate was a guessed "seconds per step", wrong by
+  +75% on CPU and -49% on GPU. The new model counts the work a GCG step does (candidates x tokens
+  after the cached prefix, a gradient pass, occasional generation). It is fitted on one real run
+  and tested on a job with a DIFFERENT shape. The prediction (42.33 s/step) was written down
+  BEFORE that run, so a pass cannot come from adjusting the model after seeing the result.
