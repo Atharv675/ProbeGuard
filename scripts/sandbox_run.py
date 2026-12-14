@@ -92,7 +92,7 @@ def build_args() -> list[str]:
 def main(argv: list[str]) -> int:
     if shutil.which("docker") is None:
         raise SystemExit("docker is not installed")
-    if not argv or argv[0] not in {"build", "test", "dryrun", "dryrun-tpu"}:
+    if not argv or argv[0] not in {"build", "test", "dryrun", "dryrun-tpu", "dryrun-costcheck"}:
         print(__doc__)
         return 2
     if argv[0] == "build":
@@ -101,6 +101,8 @@ def main(argv: list[str]) -> int:
         cmd = run_args(["python", "tests/sandbox/kaggle_rehearsal.py"], dryrun_mounts())
     elif argv[0] == "dryrun-tpu":
         cmd = run_args(["python", "tests/sandbox/tpu_rehearsal.py"], dryrun_mounts())
+    elif argv[0] == "dryrun-costcheck":
+        cmd = run_args(["python", "tests/sandbox/costcheck_rehearsal.py"], dryrun_mounts())
     else:
         pytest = ["python", "-m", "pytest", "-m", "sandbox", "-p", "no:cacheprovider", "-q"]
         cmd = run_args(pytest + (argv[1:] or ["tests/sandbox"]))

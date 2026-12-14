@@ -1,0 +1,13 @@
+# GCG attack cost model parameters (probeguard/jobs/cost_model.py; DECISIONS 2026-12-14 cost model).
+# s/step = alpha * sum_d(n_candidates * tail_d + 3 * full_d) + eps * n_docs * max_new_tokens / eval_every
+# Each entry is fitted on ONE measured job. "validated_on" names the independent job that checked it.
+cuda_t4:
+  alpha: 0.00041236   # s per forward-token equivalent (Kaggle Tesla T4, fp16, Phi-3-mini)
+  eps: 0.034518       # s per generated token per document (greedy evaluation)
+  fitted_on: EXP-016 attack-smoke-38d69cf0 (2 docs, 64 candidates, 40 steps)
+  validated_on: null  # pending: configs/attack_costcheck.yaml (pre-registered prediction)
+cpu_kaggle:
+  alpha: 0.042518     # Kaggle CPU x4, fp32
+  eps: 1.3235
+  fitted_on: EXP-014 attack-smoke-cpu-40235909 (1 doc, 8 candidates, 8 steps)
+  validated_on: null  # not validated; CPU is not used for Phase 5 attack jobs

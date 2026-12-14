@@ -99,7 +99,7 @@ class Workload(BaseModel):
     units: PositiveInt
     unit_name: str = "unit"
     gpu_seconds_per_unit: PositiveFloat
-    rate_source: str = Field(default="default", pattern="^(default|measured)$")
+    rate_source: str = Field(default="default", pattern="^(default|measured|model)$")
 
 
 class Caps(BaseModel):
