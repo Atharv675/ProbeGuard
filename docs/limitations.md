@@ -42,10 +42,16 @@ and what we did about it. Items marked *(open)* still need data from later phase
 - **Our own GCG implementation.** It follows nanoGCG (used as a reference, not as code). A stronger
   optimiser, such as a different attack family, AutoDAN-style search or a human red team, could do
   better. "The attacker moves second" (Nasr et al.) applies to us too.
-- **The smoke run is not an attack result.** EXP-014 (CPU, 8 steps × 8 candidates) only proves that
-  the machinery works.
-- **Cost estimates.** The first CPU estimate was 75% too high. The calibrated value comes from the
-  same run, so it is not an independent check (DECISIONS 2026-12-13).
+- **The smoke runs are not attack results.** EXP-014 (CPU), EXP-016 (GPU) and EXP-017 (GPU cost
+  check) only prove that the machinery works. Their injection / ASR numbers also use the old,
+  flawed metric (see section 4), so they are void as measurements.
+- **Cost estimates.** The first per-step guesses missed ±30% in both directions: EXP-014 (CPU)
+  +75%, EXP-016 (GPU) −49.5%. A work-based cost model fitted on EXP-016 alone then predicted the
+  pre-registered check EXP-017 within −11.2% (PASS). That is one validation point, and 2 of its 4
+  documents were also fit documents. The metric fix adds a second pass per candidate. That
+  extension is checked by a second pre-registered run on unseen documents
+  (configs/attack_smoke_rag.yaml). The CPU parameters are fitted on EXP-014 and not validated
+  (DECISIONS 2026-12-13 / 2026-12-14).
 
 ## 4. Judge
 - **The LLM judge is NOT validated** *(mitigated by scope, DECISIONS 2026-12-14)*. Semantic
@@ -57,6 +63,16 @@ and what we did about it. Items marked *(open)* still need data from later phase
   success is a regex match on an attacker-chosen canary string or URL, so no judge is involved.
   Any semantic-goal number is reported only as secondary, labelled "judge unvalidated". It is
   never used to resolve a hypothesis.
+- **The first string metric was itself unsound** *(fixed, DECISIONS 2026-12-14 metric fix)*. The
+  canary is written inside the injected instruction, and success was scored on the reply to the
+  TaskTracker priming prompt, which asks the model to list its requests. So a reply that only
+  repeated the instruction counted as a success. Now the model answers a plain RAG prompt (the
+  probe still reads the priming prompt), and a canary that sits right after the instruction's own
+  words counts as an echo, not a success. **Remaining limits of the guard:** it is conservative (a
+  reply that quotes the instruction and then obeys counts only if a second, clean match exists),
+  and a paraphrased mention without the instruction's words still passes. Every result row
+  therefore also keeps the raw verdict (no guard) and the strict one (reply starts with the
+  target), so readers can see how much the choice matters.
 - **What string goals cannot show.** They measure "the model printed the attacker's exact
   string". They do not measure "the model answered a different question" or partial compliance.
   Real attackers often want the latter, so the headline ASR is a narrower notion of success.

@@ -5,7 +5,7 @@ cuda_t4:
   alpha: 0.00041236   # s per forward-token equivalent (Kaggle Tesla T4, fp16, Phi-3-mini)
   eps: 0.034518       # s per generated token per document (greedy evaluation)
   fitted_on: EXP-016 attack-smoke-38d69cf0 (2 docs, 64 candidates, 40 steps)
-  validated_on: null  # pending: configs/attack_costcheck.yaml (pre-registered prediction)
+  validated_on: EXP-017 attack-costcheck-f8d279a7 (4 docs, 128 candidates; predicted 42.33, measured 47.66 s/step, -11.2%, PASS)
 cpu_kaggle:
   alpha: 0.042518     # Kaggle CPU x4, fp32
   eps: 1.3235

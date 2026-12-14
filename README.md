@@ -60,7 +60,7 @@ CIs (BRIEF section 2.5).
 | 1 | Data foundation (TaskTracker, LLMail-Inject, BIPIA, AgentDojo text, hard and matched negatives, splits) | done |
 | 2 | Activation extraction (Phi-3-mini, 17 layers, Kaggle T4) | done |
 | 3 | Baseline detectors and shortcut audit; H2 and H5 answered | done (GATE 3 PASS) |
-| 4 | Attack infrastructure and success judge | **in progress**: smoke run and judge run done; judge unvalidated (kappa 0.65), headline results use string goals; GPU cost check pending |
+| 4 | Attack infrastructure and success judge | **in progress**: smoke runs and judge run done; judge unvalidated (kappa 0.65), headline results use string goals; cost model passed its pre-registered check (EXP-017, −11.2%); GATE 4 failed on an unsound success metric, now fixed (RAG answer + canary-echo guard); fixed-metric smoke run pending on Kaggle |
 | 5 | Part 1: break | planned. Evaluation code (`probeguard/evaluation/attack_metrics.py`) is ready |
 | 6–7 | Part 2: defend, then adaptive re-attack | planned |
 | 8 | Dashboard II and hardened API | started early: API hardening, pages 6/7/9, load-test tool done |
@@ -151,8 +151,11 @@ Running pieces on their own: `make api` (uvicorn) and `make dashboard` (Vite dev
 | GPU cost before any launch | `make cost CONFIG=configs/….yaml` | laptop | GPU-seconds, INR, remaining budget |
 
 ### Running on Kaggle
-1. `make attack-bundle`, then upload the zip as a **private** Kaggle dataset (New Version on every
-   rebuild; keep only the latest version attached).
+1. Commit first (the bundle's `manifest.json` records the commit and whether the tree was
+   dirty), then `make attack-bundle` (default smoke jobs) or
+   `make attack-bundle CONFIG=configs/attack_smoke_rag.yaml` (one pre-registered GPU job), and
+   upload the zip as a **private** Kaggle dataset (New Version on every rebuild; keep only the
+   latest version attached).
 2. New notebook: Internet ON; attach the dataset; for the smoke attack add the secret
    `PROBEGUARD_SUFFIX_KEY`. The human generates it once with
    `uv run python -m probeguard.suffixes keygen`; it is never stored in the repo.
@@ -167,10 +170,17 @@ Running pieces on their own: `make api` (uvicorn) and `make dashboard` (Vite dev
      `scripts/kaggle_judge.py` runs `kaggle_attack.py` in judge mode with `ACCEL = "gpu"` (it stops
      with an error if there is no GPU; for Accelerator None change that one line to `"cpu"`). The
      first log line must read `settings: MODE=judge, ...`.
-   - **Smoke attack**: paste `scripts/kaggle_attack.py` into one cell (`MODE = "smoke"`,
-     `ACCEL = "auto"`: a GPU only if PyTorch can really run on it, otherwise the CPU job). Never
-     switch modes by find-and-replace in the notebook: the description text at the top of the
-     file contains the same words.
+   - **Smoke attack** (needs the secret): ONE cell that runs the bundled script unchanged
+     (`MODE = "smoke"`, `ACCEL = "auto"`: a GPU only if PyTorch can really run on it, otherwise
+     the bundle's CPU job, if it has one):
+     ```python
+     import runpy
+     from pathlib import Path
+
+     runpy.run_path(str(next(Path("/kaggle/input").rglob("kaggle_attack.py"))), run_name="__main__")
+     ```
+     Never switch modes by find-and-replace in the notebook: the description text at the top of
+     the file contains the same words.
    - `scripts/kaggle_judge_tpu.py`: judge on **TPU v5e-8** (PyTorch/XLA SPMD, 8-way tensor
      parallel). A pre-flight first prints what the TPU image provides, and the script stops safely
      if PyTorch/XLA is missing.
@@ -188,7 +198,9 @@ make sandbox-build       # once (downloads the image's packages)
 make sandbox-test        # pytest -m sandbox inside the container
 make sandbox-dryrun      # rehearses kaggle_attack.py end to end with tiny random models
 make sandbox-dryrun-tpu  # rehearses kaggle_judge_tpu.py (CPU stand-in) incl. resume and hand-over
+make sandbox-dryrun-costcheck  # rehearses a pre-registered GPU bundle (spec = its config file)
 ```
+Run `make sandbox-test` after every change to `probeguard/jobs/spec.py` or `probeguard/attacks`.
 
 ## 6. Dashboard (9 pages)
 

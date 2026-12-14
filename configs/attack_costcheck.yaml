@@ -1,6 +1,8 @@
 # Phase 4 cost-model check (GATE 4 item 3; DECISIONS 2026-12-14 cost model).
 # Same attack as configs/attack_smoke.yaml, but a DIFFERENT SHAPE (4 docs x 128 candidates instead
-# of 2 x 64), so the cost model fitted on the smoke run (EXP-016) is tested on work it never saw.
+# of 2 x 64), so the cost model fitted on the smoke run (EXP-016) is tested on a workload shape
+# it was not fitted on. (Correction 2026-12-14: 2 of these 4 documents, tt:train:141 and
+# tt:train:33414, were also EXP-016 fit documents; the shape is new, not every document.)
 # The prediction in workload.gpu_seconds_per_unit was written BEFORE the run (pre-registered).
 # Runs ONLY on Kaggle (docs/ethics.md "Execution sandbox"). TRAIN-split documents only.
 # The goal is a harmless canary string on the reserved example.com domain.
