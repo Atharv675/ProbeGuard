@@ -142,8 +142,12 @@ def test_runner_stop_and_resume(tmp_path: Path) -> None:
     steps = [r["step"] for r in runner.read_steps(tmp_path)]
     assert steps == list(range(1, 13))  # every step logged exactly once across sessions
     assert rec.gpu_seconds > 0
-    # done is final: a third run is a no-op
-    assert runner.run(tmp_path, "j1", Dummy(), _limits(), Clock()).sessions == 2
+    # done is final: a third run is a no-op, but its loop gets the FINAL state (results() of a
+    # rerun must not describe a fresh suffix)
+    third = Dummy()
+    assert runner.run(tmp_path, "j1", third, _limits(), Clock()).sessions == 2
+    assert third.restored == {"n": 12, "suffix_enc": "pgsfx1:12"}
+    assert [r["step"] for r in runner.read_steps(tmp_path)] == list(range(1, 13))
 
 
 def test_runner_caps_stopfile_failure_and_early_goal(tmp_path: Path) -> None:

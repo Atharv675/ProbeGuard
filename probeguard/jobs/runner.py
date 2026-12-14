@@ -105,9 +105,13 @@ def run(
     job_dir.mkdir(parents=True, exist_ok=True)
     ckpt_dir = job_dir / "checkpoints"
     rec = load_record(job_dir, job_id)
-    if rec.status is JobStatus.DONE:
-        return rec
     found = checkpoint.latest(ckpt_dir)
+    if rec.status is JobStatus.DONE:
+        # A rerun of a finished job runs no step, but the caller may still ask the loop for its
+        # results: hand it the final state, not a fresh one (bug found 2026-12-14).
+        if found is not None:
+            loop.restore(found[1])
+        return rec
     if found is None:
         loop.fresh()
         start = 1

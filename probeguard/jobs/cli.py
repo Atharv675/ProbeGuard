@@ -133,6 +133,7 @@ def cmd_bundle(a: argparse.Namespace) -> int:
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_attack.py", out / "kaggle_attack.py")
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge_tpu.py", out / "kaggle_judge_tpu.py")
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge.py", out / "kaggle_judge.py")
+    shutil.copy2(REPO_ROOT / "scripts" / "colab_attack.py", out / "colab_attack.py")
     manifest = bundle_manifest(specs, configs)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     dirty = f", DIRTY ({len(manifest['dirty_paths'])} paths)" if manifest["git_dirty"] else ""

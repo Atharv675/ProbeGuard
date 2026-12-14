@@ -7,7 +7,7 @@ DIR ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
         up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
-        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck attack-cost attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck sandbox-dryrun-colab attack-cost attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
         reproduce figures
 
 help:
@@ -152,6 +152,10 @@ sandbox-dryrun-tpu:
 # Rehearse the cost-model check bundle (make attack-bundle CONFIG=configs/attack_costcheck.yaml).
 sandbox-dryrun-costcheck:
 	uv run python scripts/sandbox_run.py dryrun-costcheck
+
+# Rehearse the Colab attack launcher (scripts/colab_attack.py) with the current bundle.
+sandbox-dryrun-colab:
+	uv run python scripts/sandbox_run.py dryrun-colab
 
 # Predicted s/step of an attack config from the fitted cost model (configs/cost_model.yaml).
 attack-cost:

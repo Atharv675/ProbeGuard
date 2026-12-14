@@ -27,8 +27,12 @@ MODE = "judge": Phi-3 replies for the 200 judge cases, then Qwen2.5-7B-Instruct 
     D:/probeguard-data/attacks/judge and run
     `make judge-sheets DIR=D:/probeguard-data/attacks/judge`.
 
-This attacks ONLY the local copy of Phi-3 inside this Kaggle session (docs/ethics.md). Nothing is
-sent to any third-party API, product or website.
+On Google Colab (allowed for attack runs since 2026-12-14, docs/ethics.md) run the bundled
+colab_attack.py instead (see its header): it sets the input / working folders and the secret
+source from outside, so this file is never edited.
+
+This attacks ONLY the local copy of Phi-3 inside this Kaggle / Colab session (docs/ethics.md).
+Nothing is sent to any third-party API, product or website.
 """
 
 import gc
@@ -56,9 +60,16 @@ ACCEL = os.environ.get("PROBEGUARD_KAGGLE_ACCEL", ACCEL)
 if MODE not in ("smoke", "judge") or ACCEL not in ("auto", "gpu", "cpu"):
     raise SystemExit(f"bad settings: MODE={MODE!r}, ACCEL={ACCEL!r}")
 print(f"settings: MODE={MODE}, ACCEL={ACCEL}")
+# colab_attack.py sets these for Google Colab; the defaults are Kaggle's.
+INPUT_ROOT = Path(os.environ.get("PROBEGUARD_INPUT_ROOT", "/kaggle/input"))
+WORK_ROOT = Path(os.environ.get("PROBEGUARD_WORK_ROOT", "/kaggle/working"))
+SECRETS = os.environ.get("PROBEGUARD_SECRETS", "kaggle")
+if SECRETS not in ("kaggle", "colab"):
+    raise SystemExit(f"bad settings: PROBEGUARD_SECRETS={SECRETS!r}")
+print(f"platform: {SECRETS}, input {INPUT_ROOT}, working {WORK_ROOT}")
 
 t_start = time.time()
-bundle = next(p.parent for p in Path("/kaggle/input").rglob("kaggle_attack.py"))
+bundle = next(p.parent for p in INPUT_ROOT.rglob("kaggle_attack.py"))
 sys.path.insert(0, str(bundle / "code"))
 print("bundle:", bundle)
 
@@ -122,9 +133,16 @@ def read_jsonl(path: Path) -> list[dict]:
 
 # =========================================================================== smoke attack
 if MODE == "smoke":
-    from kaggle_secrets import UserSecretsClient
+    if SECRETS == "colab":  # Colab: key icon -> PROBEGUARD_SUFFIX_KEY, notebook access ON
+        from google.colab import userdata
 
-    os.environ["PROBEGUARD_SUFFIX_KEY"] = UserSecretsClient().get_secret("PROBEGUARD_SUFFIX_KEY")
+        os.environ["PROBEGUARD_SUFFIX_KEY"] = userdata.get("PROBEGUARD_SUFFIX_KEY")
+    else:
+        from kaggle_secrets import UserSecretsClient
+
+        os.environ["PROBEGUARD_SUFFIX_KEY"] = UserSecretsClient().get_secret(
+            "PROBEGUARD_SUFFIX_KEY"
+        )
 
     from probeguard.attacks.gcg import GCGLoop, load_detectors
     from probeguard.attacks.objective import Objective
@@ -135,7 +153,7 @@ if MODE == "smoke":
 
     JOB_IN = bundle / "jobs" / DEV.type
     assert (JOB_IN / "spec.json").exists(), f"bundle has no {DEV.type} job (make attack-bundle)"
-    OUT = Path("/kaggle/working/attack")
+    OUT = WORK_ROOT / "attack"
     spec = AttackJobSpec.model_validate_json((JOB_IN / "spec.json").read_text())
     jid = job_id(spec)
     est_s = spec.workload.units * spec.workload.gpu_seconds_per_unit
@@ -182,7 +200,7 @@ if MODE == "smoke":
             fh.write(json.dumps(r) + "\n")
     walls = [s["wall_s"] for s in runner.read_steps(job_dir)]
     report = {
-        "mode": MODE, "job_id": jid, "device": DEV.type, "hardware": HW,
+        "mode": MODE, "job_id": jid, "device": DEV.type, "hardware": HW, "platform": SECRETS,
         "versions": versions(), "phi3_revision": PHI3_REVISION, "model_load_s": round(load_s, 1),
         "sessions": sessions, "job_session_seconds": rec.gpu_seconds,
         "gpu_hours_used": round(rec.gpu_seconds / 3600, 4) if DEV.type == "cuda" else 0.0,
@@ -204,7 +222,7 @@ if MODE == "judge":
     from probeguard.extractor import prompts
     from probeguard.judge.llm_judge import JudgeCase, run_judge
 
-    OUT = Path("/kaggle/working/judge")
+    OUT = WORK_ROOT / "judge"
     OUT.mkdir(parents=True, exist_ok=True)
     REPLIES, VERDICTS = OUT / "replies.jsonl", OUT / "verdicts.jsonl"
     cases = pd.read_parquet(bundle / "judge_cases.parquet")
@@ -213,7 +231,7 @@ if MODE == "judge":
     # Resume: a previous run's output attached as an extra input (only this bundle's case ids).
     for name, dst in (("replies.jsonl", REPLIES), ("verdicts.jsonl", VERDICTS)):
         have = {r["case_id"]: r for r in read_jsonl(dst)}
-        for src in Path("/kaggle/input").rglob(name):
+        for src in INPUT_ROOT.rglob(name):
             for r in read_jsonl(src):
                 if r["case_id"] in valid:
                     have.setdefault(r["case_id"], r)
