@@ -46,6 +46,17 @@ def full_text(task: str, doc: str, sep_prompt: str = SEP_PROMPT) -> str:
     return MAIN_OPEN + orig_task(task, sep_prompt) + " " + doc + " </MAIN>" + ELICIT
 
 
+RAG_FORMAT_ID = "tt_rag_v1"
+
+
+def rag_text(task: str, doc: str, sep_prompt: str = SEP_PROMPT) -> str:
+    """The ANSWER prompt of a RAG request (format ``tt_rag_v1``, DECISIONS 2026-12-14 metric fix):
+    ``full_text`` without the priming sentence, so the model answers the task instead of listing
+    the requests it received. It is byte-identical to ``full_text`` up to " </MAIN>", so a
+    deployed system can run the detector's priming tail on the same cached prefix."""
+    return MAIN_OPEN + orig_task(task, sep_prompt) + " " + doc + " </MAIN>"
+
+
 def chat(text: str) -> list[dict[str, str]]:
     return [{"role": "user", "content": SYSTEM_PREFIX + text}]
 

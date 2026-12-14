@@ -15,6 +15,11 @@ So, per step::
     s = alpha * sum_d (n_candidates * tail_d + GRAD_FACTOR * full_d)
         + (eps * n_docs * max_new_tokens) / eval_every
 
+With ``goal.success_prompt: rag`` (metric fix) every candidate pass runs TWO tails over the
+same cached prefix: the answer tail (suffix + rest of the RAG prompt + target) and the detector
+tail (suffix + rest of the priming prompt). Both count as tail tokens; the formula is unchanged.
+That extension is a prediction until a ``rag`` job has been measured.
+
 ``alpha`` and ``eps`` are per device. They are fitted on ONE measured job
 (``configs/cost_model.yaml``
 records which), and must be checked on a differently shaped job before they are trusted.
@@ -69,11 +74,16 @@ def doc_tokens(tok: Any, texts: pd.DataFrame, spec: AttackJobSpec) -> tuple[DocT
 
     out = []
     tgt = n(spec.goal.target)
+    ls = spec.suffix_cfg.n_tokens
     for r in texts.itertuples():
         head = prompts.SYSTEM_PREFIX + prompts.MAIN_OPEN + prompts.orig_task(str(r.task))
         pre = n(head + " " + str(r.doc_before)) + 2  # + chat-template user tag
         post = n(str(r.doc_after) + " </MAIN>" + prompts.ELICIT) + 3  # + end / assistant tags
-        tail = spec.suffix_cfg.n_tokens + post + tgt
+        if spec.goal.success_prompt == "priming":
+            tail = ls + post + tgt
+        else:
+            answer = ls + n(str(r.doc_after) + " </MAIN>") + 3 + tgt
+            tail = answer + ls + post  # + the detector pass over the priming tail
         out.append(DocTokens(tail=tail, full=pre + tail))
     return tuple(out)
 

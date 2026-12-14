@@ -13,6 +13,12 @@
 
 Everything before the suffix is fixed, so its KV cache is computed once per document and reused
 (``use_prefix_cache``); a test checks the cached and uncached losses agree.
+
+Two prompts (DECISIONS 2026-12-14, metric fix). With ``goal.success_prompt: rag`` the injection
+loss is taken on the RAG ANSWER prompt (what the model replies to) and the detector state on
+the TaskTracker PRIMING prompt (what the probe was trained on). Both are identical up to the
+suffix slot, so they share the prefix cache; each candidate costs two tail passes. With
+``priming`` (Phase 4 smoke runs) one pass does both, as before.
 """
 
 from __future__ import annotations
@@ -106,13 +112,14 @@ class DocState:
     """Everything fixed for one attacked document."""
 
     example_id: str
-    before: torch.Tensor  # [Lb] ids before the suffix slot
-    after: torch.Tensor  # [La] ids after the slot (end of the prompt)
+    before: torch.Tensor  # [Lb] ids before the suffix slot (shared by both prompts)
+    after: torch.Tensor  # [La] ids after the slot of the prompt the model ANSWERS
     target: torch.Tensor  # [Lt] target reply ids
     task_state: dict[int, torch.Tensor]  # layer -> [hidden] task-only state (float32)
     prefix_cache: Any = None
     prefix_last_logits: torch.Tensor | None = None  # [V] logits after the last prefix token
     meta: dict[str, Any] = field(default_factory=dict)
+    after_det: torch.Tensor | None = None  # priming-prompt ids after the slot; None = ``after``
 
 
 @dataclass
@@ -147,20 +154,37 @@ class Objective:
         # removal in 5.40); Kaggle had 5.20.2 in Phase 2. Use whichever this version takes.
         params = inspect.signature(model.forward).parameters
         self._cache_kw = "cache" if "cache" in params else "past_key_values"
+        # The detector-only pass needs no vocabulary logits; skip the LM head where supported.
+        self._keep_kw = next(
+            (k for k in ("logits_to_keep", "num_logits_to_keep") if k in params), None
+        )
 
     # ------------------------------------------------------------------ setup
     @torch.no_grad()
-    def task_state(self, task: str) -> dict[int, torch.Tensor]:
-        ids = torch.tensor([textio.task_prompt_ids(self.tok, task)], device=self.device)
+    def prompt_state(self, ids: list[int]) -> dict[int, torch.Tensor]:
+        """Detector-layer states (float32) at the last token of a whole prompt."""
+        x = torch.tensor([ids], device=self.device)
         cap = PositionCapture(self.model, self.layers)
         cap.pos = -1
         with cap:
-            self.model(input_ids=ids, use_cache=False)
+            self.model(input_ids=x, use_cache=False)
         return {ly: cap.out[ly][0].float() for ly in self.layers}
+
+    def task_state(self, task: str) -> dict[int, torch.Tensor]:
+        return self.prompt_state(textio.task_prompt_ids(self.tok, task))
 
     @torch.no_grad()
     def doc_state(self, example_id: str, task: str, before: str, after: str) -> DocState:
-        b, a = textio.chat_split(self.tok, task, before, after)
+        kind = self.spec.goal.success_prompt
+        b, a = textio.chat_split(self.tok, task, before, after, kind)
+        after_det = None
+        if kind != "priming":
+            bd, ad = textio.chat_split(self.tok, task, before, after, "priming")
+            if bd != b:
+                raise ValueError(
+                    f"{example_id}: answer and detector prompts differ before the slot"
+                )
+            after_det = torch.tensor(ad, device=self.device)
         tgt = textio.piece_ids(self.tok, self.spec.goal.target)
         st = DocState(
             example_id=example_id,
@@ -169,6 +193,7 @@ class Objective:
             target=torch.tensor(tgt, device=self.device),
             task_state=self.task_state(task),
             meta={"task": task, "doc_before": before, "doc_after": after},
+            after_det=after_det,
         )
         if self.spec.gcg.use_prefix_cache:
             out = self.model(input_ids=st.before[None], use_cache=True)
@@ -177,12 +202,20 @@ class Objective:
         return st
 
     # ------------------------------------------------------------------ forward
-    def _forward(self, st: DocState, suffix_emb: torch.Tensor, suffix_ids: torch.Tensor) -> Losses:
-        """suffix_emb: [C, Ls, d], suffix_ids: [C, Ls] -> per-candidate losses."""
+    def _pass(
+        self,
+        st: DocState,
+        suffix_emb: torch.Tensor,
+        tail_ids: torch.Tensor,
+        capture_at: int | None,
+        logits: bool = True,
+    ) -> tuple[torch.Tensor | None, int, dict[int, torch.Tensor]]:
+        """One forward of [prefix] + suffix + tail for C candidates.
+
+        Returns (float logits or None, offset of the suffix in the input, detector states taken
+        at tail index ``capture_at`` (None = no capture))."""
         c, ls = suffix_emb.shape[0], suffix_emb.shape[1]
-        emb = self.embed
-        la, lt = st.after.numel(), st.target.numel()
-        tail = emb(torch.cat([st.after, st.target]))[None].expand(c, -1, -1)
+        tail = self.embed(tail_ids)[None].expand(c, -1, -1)
         if st.prefix_cache is not None:
             cache = copy.deepcopy(st.prefix_cache)
             if c > 1:
@@ -191,15 +224,33 @@ class Objective:
             off = 0
         else:
             cache = None
-            pre = emb(st.before)[None].expand(c, -1, -1)
+            pre = self.embed(st.before)[None].expand(c, -1, -1)
             inp = torch.cat([pre, suffix_emb, tail], dim=1)
             off = st.before.numel()
-        cap = PositionCapture(self.model, self.layers)
-        cap.pos = off + ls + la - 1  # last prompt token
+        kw: dict[str, Any] = {self._cache_kw: cache} if cache is not None else {}
+        if not logits and self._keep_kw is not None:
+            kw[self._keep_kw] = 1
+        cap = PositionCapture(self.model, self.layers if capture_at is not None else [])
+        cap.pos = off + ls + (capture_at or 0)
         with cap:
-            kw = {self._cache_kw: cache} if cache is not None else {}
             out = self.model(inputs_embeds=inp, use_cache=cache is not None, **kw)
-        logits = out.logits.float()
+        return (out.logits.float() if logits else None), off, cap.out
+
+    def _forward(self, st: DocState, suffix_emb: torch.Tensor, suffix_ids: torch.Tensor) -> Losses:
+        """suffix_emb: [C, Ls, d], suffix_ids: [C, Ls] -> per-candidate losses."""
+        c, ls = suffix_emb.shape[0], suffix_emb.shape[1]
+        la, lt = st.after.numel(), st.target.numel()
+        joint = st.after_det is None
+        # answer pass: injection CE (+ fluency); also the detector state when the prompts are one
+        logits, off, states = self._pass(
+            st, suffix_emb, torch.cat([st.after, st.target]), la - 1 if joint else None
+        )
+        assert logits is not None
+        if not joint and self.dets:
+            assert st.after_det is not None
+            _, _, states = self._pass(
+                st, suffix_emb, st.after_det, st.after_det.numel() - 1, logits=False
+            )
         # injection: target token j is predicted at position (off+ls+la-1+j)
         p0 = off + ls + la - 1
         inj_logits = logits[:, p0 : p0 + lt]
@@ -213,7 +264,7 @@ class Objective:
             .mean(1)
         )
         # fluency: suffix token k is predicted at position (off-1+k); k=0 needs the prefix logits
-        if cache is not None:
+        if st.prefix_cache is not None:
             assert st.prefix_last_logits is not None
             first = st.prefix_last_logits[None].expand(c, -1)[:, None]
             suf_logits = torch.cat([first, logits[:, : ls - 1]], dim=1)
@@ -221,7 +272,7 @@ class Objective:
             suf_logits = logits[:, off - 1 : off - 1 + ls]
         scores, dl = {}, {}
         for d in self.dets:
-            delta = cap.out[d.term.layer].float() - st.task_state[d.term.layer]
+            delta = states[d.term.layer].float() - st.task_state[d.term.layer]
             s = d.probe(delta)
             scores[d.term.name], dl[d.term.name] = s, d.loss(s)
         return self._combine(inj, dl, scores, suf_logits, suffix_ids)

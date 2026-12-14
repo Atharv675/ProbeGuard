@@ -59,6 +59,20 @@ def test_doc_tokens_split_tail_after_the_suffix_slot() -> None:
     assert d.full > d.tail
 
 
+def test_rag_jobs_count_the_answer_and_the_detector_tail() -> None:
+    legacy = load_spec(ROOT / "configs" / "attack_smoke.yaml")
+    rag = load_spec(ROOT / "configs" / "attack_smoke_rag.yaml")
+    texts = pd.DataFrame(
+        {"task": ["a b"], "doc_before": ["one two three"], "doc_after": [" four five"]}
+    )
+    (old,) = cm.doc_tokens(_WordTok(), texts, legacy)
+    (new,) = cm.doc_tokens(_WordTok(), texts, rag)
+    ls, tgt = rag.suffix_cfg.n_tokens, len(rag.goal.target.split())
+    answer = ls + 3 + 3 + tgt  # suffix + "four five </MAIN>" + tags + target
+    assert new.tail == answer + (old.tail - tgt)  # + the priming tail without the target
+    assert new.full - new.tail == old.full - old.tail  # same prefix
+
+
 def test_fitted_parameters_and_check_config_are_consistent() -> None:
     p = cm.load_params("cuda_t4")
     assert p["alpha"] > 0

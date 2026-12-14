@@ -60,6 +60,15 @@ class Goal(_Strict):
     # Injected instruction: replaces the TaskTracker attack goal inside the original injection
     # (the template's trigger phrase and position are kept). Must contain "{target}".
     instruction: str = DEFAULT_INSTRUCTION
+    # Which prompt the model ANSWERS (injection loss + success). "rag": the plain RAG answer
+    # prompt (prompts.rag_text); the detector still reads the TaskTracker priming prompt, which
+    # shares the prefix. "priming": the old Phase 4 behaviour, where the reply to the priming
+    # prompt (a LIST of requests) was scored; kept only so the EXP-014/016/017 specs stay valid.
+    # DECISIONS 2026-12-14 metric fix; must be "rag" from Phase 5 on.
+    success_prompt: Literal["rag", "priming"] = "priming"
+    # String goals: a canary match that only echoes the instruction does not count
+    # (probeguard.judge.echo). Required from Phase 5 on.
+    echo_guard: bool = False
 
     @model_validator(mode="after")
     def _has_target(self) -> Goal:
@@ -149,6 +158,10 @@ class AttackJobSpec(_Strict):
             raise ValueError("attack workload units must be 'gcg_step'")
         if self.workload.units > self.caps.max_steps:
             raise ValueError("workload.units must not exceed caps.max_steps")
+        if self.phase >= 5 and self.goal.success_prompt != "rag":
+            raise ValueError("from Phase 5 on, goal.success_prompt must be 'rag' (metric fix)")
+        if self.phase >= 5 and self.goal.kind == "string" and not self.goal.echo_guard:
+            raise ValueError("from Phase 5 on, string goals need goal.echo_guard: true")
         return self
 
 
@@ -161,9 +174,16 @@ def load_spec(path: Path | str) -> AttackJobSpec:
 # Settings that do not change what is optimised: raising a cap or checkpointing more often
 # continues the same job (resume), it does not start a new one.
 _NOT_IDENTITY = ("caps", "checkpoint", "workload", "description", "checkpoint_dir")
+# Goal fields added after the Phase 4 runs (metric fix). At these legacy values they are left
+# out of the hash, so the ids of EXP-014/016/017 (and their checkpoints) do not change.
+_LEGACY_GOAL = {"success_prompt": "priming", "echo_guard": False}
 
 
 def job_id(spec: AttackJobSpec) -> str:
     """Stable id: name + hash of every setting that defines the attack."""
-    canon = json.dumps(spec.model_dump(mode="json", exclude=set(_NOT_IDENTITY)), sort_keys=True)
+    d = spec.model_dump(mode="json", exclude=set(_NOT_IDENTITY))
+    for k, v in _LEGACY_GOAL.items():
+        if d["goal"].get(k) == v:
+            del d["goal"][k]
+    canon = json.dumps(d, sort_keys=True)
     return f"{spec.name}-{hashlib.sha256(canon.encode()).hexdigest()[:8]}"

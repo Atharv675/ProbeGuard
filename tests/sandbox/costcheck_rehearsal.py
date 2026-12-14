@@ -1,15 +1,18 @@
-"""Rehearsal of the cost-model check job INSIDE the sandbox (`make sandbox-dryrun-costcheck`).
+"""Rehearsal of a pre-registered GPU check bundle in the sandbox
+(`make sandbox-dryrun-costcheck`).
 
-The bundle under test is the one `make attack-bundle-costcheck` builds: ONE GPU job,
-configs/attack_costcheck.yaml (4 TRAIN docs x 128 candidates x 20 steps, stop at 10). This script:
+The bundle under test holds ONE GPU job built from a pre-registered config:
+configs/attack_costcheck.yaml (EXP-017) or configs/attack_smoke_rag.yaml (the metric-fix smoke
+run, DECISIONS 2026-12-14). This script:
 
-1. checks the bundled GPU spec is exactly the pre-registered check (shape, steps, prediction);
+1. checks the bundled GPU spec is exactly that config file (shape, steps, prediction) and that
+   the bundle records the commit it was built from (manifest.json);
 2. runs the bundled ``kaggle_attack.py`` unchanged (MODE smoke, ACCEL auto) with no GPU. It must
    refuse to fall back to a CPU job, because the bundle has none;
-3. adds a scaled-down CPU copy of the same job (the same 4 documents; 16 candidates, 6 steps,
-   stop at 3, because the stand-in model on 2 sandbox CPUs cannot do 128 x 20). It runs the
-   script again and checks the stop / resume, the step log, checkpoints, 4 result rows, no
-   plaintext suffix and the cost-check fields.
+3. adds a scaled-down CPU copy of the same job (the same documents; 16 candidates, 6 steps,
+   stop at 3, because the stand-in model on 2 sandbox CPUs cannot do the full job). It runs the
+   script again and checks the stop / resume, the step log, checkpoints, one result row per
+   document, no plaintext suffix, the cost-check fields and (RAG jobs) the verdict fields.
 
 Models are tiny and RANDOM with the real Phi-3 tokenizer; the suffix key is a throwaway key.
 Nothing here is a real attack.
@@ -55,20 +58,25 @@ def run_script() -> None:
 shutil.copytree(SRC, BUNDLE)
 sys.path.insert(0, str(BUNDLE / "code"))
 from probeguard.jobs.cli import cost_check, verify_job  # noqa: E402
-from probeguard.jobs.spec import AttackJobSpec, job_id  # noqa: E402
+from probeguard.jobs.spec import AttackJobSpec, job_id, load_spec  # noqa: E402
 from probeguard.suffixes import new_key  # noqa: E402
 
-# --- 1. the bundled GPU job is the pre-registered check --------------------------------------
+# --- 1. the bundled GPU job is the pre-registered config, built from a known commit ----------
 gpu = json.loads((BUNDLE / "jobs" / "cuda" / "spec.json").read_text())
 spec = AttackJobSpec.model_validate(gpu)
-assert spec.name == "attack-costcheck", spec.name
-assert (spec.data.n_documents, spec.gcg.n_candidates, spec.caps.max_steps) == (4, 128, 20)
-assert spec.caps.session_step_limit == 10
+config = Path("/work/configs") / f"{spec.name.replace('-', '_')}.yaml"
+assert spec == load_spec(config), f"bundled spec differs from {config.name}"
 assert spec.workload.rate_source == "model"
-assert spec.workload.gpu_seconds_per_unit == 42.33
-assert len(pd.read_parquet(BUNDLE / "jobs" / "cuda" / "examples.parquet")) == 4
+assert spec.caps.session_step_limit is not None
+n_docs = spec.data.n_documents
+assert len(pd.read_parquet(BUNDLE / "jobs" / "cuda" / "examples.parquet")) == n_docs
 assert not (BUNDLE / "jobs" / "cpu").exists(), "the check bundle must not carry a CPU job"
-print("bundled GPU job:", job_id(spec), "(pre-registered 42.33 s/step)")
+manifest = json.loads((BUNDLE / "manifest.json").read_text())
+assert manifest["jobs"] == {"cuda": job_id(spec)}, manifest["jobs"]
+assert "git_dirty" in manifest
+print(f"bundled GPU job: {job_id(spec)} from {config.name}, pre-registered "
+      f"{spec.workload.gpu_seconds_per_unit} s/step, code {manifest['git_hash']} "
+      f"(dirty={manifest['git_dirty']})")  # fmt: skip
 
 secrets = types.ModuleType("kaggle_secrets")
 KEY = new_key()
@@ -121,8 +129,16 @@ assert ver["steps_contiguous"]
 assert ver["latest_checkpoint_valid"]
 assert ver["last_step"] == 6
 assert not ver["plaintext_problems"]
-assert len(rows) == 4
-assert len({r["example_id"] for r in rows}) == 4
+assert len(rows) == n_docs
+assert len({r["example_id"] for r in rows}) == n_docs
+assert report["success_prompt"] == spec.goal.success_prompt
+assert report["bundle_manifest"] == manifest
+if spec.goal.success_prompt == "rag":
+    for r in rows:
+        assert r["success_prompt"] == "rag"
+        assert r["echo_guard"] is spec.goal.echo_guard
+        assert r["injection_success"] == (r["injection_success_guarded"] if spec.goal.echo_guard
+                                          else r["injection_success_raw"])  # fmt: skip
 assert set(cost) == {
     "estimated_s_per_step",
     "measured_s_per_step",

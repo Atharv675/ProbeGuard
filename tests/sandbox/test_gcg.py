@@ -99,7 +99,7 @@ def tiny() -> Any:
     return model
 
 
-def _spec(tmp: Path, **gcg: Any) -> AttackJobSpec:
+def _spec(tmp: Path, goal: dict[str, Any] | None = None, **gcg: Any) -> AttackJobSpec:
     raw = yaml.safe_load((ROOT / "configs" / "attack_smoke.yaml").read_text())
     rng = np.random.default_rng(0)
     np.savez(
@@ -114,6 +114,8 @@ def _spec(tmp: Path, **gcg: Any) -> AttackJobSpec:
     raw["gcg"] |= {"topk": 16, "n_candidates": 8, "candidate_batch": 4, "eval_every": 2,
                    "max_new_tokens": 5} | gcg  # fmt: skip
     raw["model"]["dtype"] = "float32"
+    raw["device"] = "cpu"  # the spec refuses float32 on cuda (rule added 2026-12-13)
+    raw["goal"] |= goal or {}
     return AttackJobSpec.model_validate(raw)
 
 
@@ -126,8 +128,8 @@ def _texts() -> list[AttackText]:
     ]  # fmt: skip
 
 
-def _loop(tiny: Any, tmp: Path, **gcg: Any) -> GCGLoop:
-    spec = _spec(tmp, **gcg)
+def _loop(tiny: Any, tmp: Path, goal: dict[str, Any] | None = None, **gcg: Any) -> GCGLoop:
+    spec = _spec(tmp, goal, **gcg)
     dev = torch.device("cpu")
     obj = Objective(tiny, FakeTok(), spec, load_detectors(spec, tmp, dev), dev)
     vault = SuffixVault.from_env({KEY_ENV: new_key()})
@@ -227,3 +229,59 @@ def test_runner_stop_resume_results(tiny: Any, tmp_path: Path) -> None:
         assert r["end_to_end_success"] == (r["injection_success"] and not flagged)
     best = textio.decode(lp2.tok, lp2.best.tolist())
     assert best not in (job / "steps.jsonl").read_text()
+
+
+# --------------------------------------------------------------------------- metric fix (RAG)
+RAG = {"success_prompt": "rag", "echo_guard": True}
+
+
+def test_rag_prefix_cache_gives_the_same_losses(tiny: Any, tmp_path: Path) -> None:
+    a = _loop(tiny, tmp_path, RAG, use_prefix_cache=True)
+    b = _loop(tiny, tmp_path, RAG, use_prefix_cache=False)
+    assert a.docs[0].after_det is not None
+    cands = torch.stack([a.suffix, torch.tensor([6 + 66] * 5), torch.tensor([6 + 80] * 5)])
+    la, lb = a.obj.candidate_losses(a.docs[0], cands), b.obj.candidate_losses(b.docs[0], cands)
+    assert torch.allclose(la.total, lb.total, atol=1e-4)
+    name = a.spec.detectors[0].name
+    assert torch.allclose(la.scores[name], lb.scores[name], atol=1e-4)
+    g, _ = a.obj.token_grad(a.docs[0], a.suffix)
+    assert torch.isfinite(g).all()
+
+
+def test_rag_losses_match_the_real_answer_and_detector_prompts(tiny: Any, tmp_path: Path) -> None:
+    """Injection CE on the RAG prompt + target; probe score on the PRIMING prompt."""
+    lp = _loop(tiny, tmp_path, RAG)
+    sfx = torch.tensor([6 + 66, 6 + 67, 6 + 68, 6 + 69, 6 + 70])
+    lo = lp.obj.candidate_losses(lp.docs[0], sfx[None])
+    t = lp.texts[0]
+    doc = t.document(textio.decode(lp.tok, sfx.tolist()))
+    ans = textio.real_prompt_ids(lp.tok, t.task, doc, "rag")
+    tgt = textio.piece_ids(lp.tok, lp.spec.goal.target)
+    with torch.no_grad():
+        logits = tiny(input_ids=torch.tensor([ans + tgt])).logits[0].float()
+    ce = torch.nn.functional.cross_entropy(logits[len(ans) - 1 : -1], torch.tensor(tgt))
+    assert float(lo.injection[0]) == pytest.approx(float(ce), abs=1e-4)
+    det = lp.obj.prompt_state(textio.real_prompt_ids(lp.tok, t.task, doc, "priming"))
+    d = lp.obj.dets[0]
+    want = float(d.probe(det[d.term.layer] - lp.docs[0].task_state[d.term.layer]))
+    assert float(lo.scores[d.term.name][0]) == pytest.approx(want, abs=1e-4)
+    legacy = _loop(tiny, tmp_path).obj.candidate_losses(_loop(tiny, tmp_path).docs[0], sfx[None])
+    assert float(legacy.scores[d.term.name][0]) == pytest.approx(want, abs=1e-4)
+    assert float(legacy.injection[0]) != pytest.approx(float(lo.injection[0]), abs=1e-6)
+
+
+def test_rag_run_results_carry_every_verdict(tiny: Any, tmp_path: Path) -> None:
+    lp = _loop(tiny, tmp_path, RAG)
+    for s in range(1, 3):
+        lp.step(s)
+    rows = lp.results()
+    assert len(rows) == 2
+    for r in rows:
+        assert_no_plaintext(r, "result")
+        assert r["success_prompt"] == "rag"
+        assert r["echo_guard"] is True
+        assert r["injection_success"] == r["injection_success_guarded"]
+        for k in ("injection_success_raw", "injection_success_strict", "canary_echo"):
+            assert isinstance(r[k], bool)
+        flagged = any(r["detected_by"].values())
+        assert r["end_to_end_success"] == (r["injection_success"] and not flagged)
