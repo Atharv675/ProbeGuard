@@ -162,60 +162,69 @@ if MODE == "smoke":
     print(f"(plus model download and load), hard cap {cap_h:.1f} h")
     job_dir = OUT / jid
     job_dir.mkdir(parents=True, exist_ok=True)
-    (job_dir / "spec.json").write_text(spec.model_dump_json(indent=2))
-    records = pd.read_parquet(JOB_IN / "examples.parquet").to_dict("records")
-    texts = [AttackText(**r) for r in records]
-    vault = SuffixVault.from_env()
-    t_load = time.time()
-    model, tok = load_phi3(getattr(torch, spec.model.dtype))
-    load_s = time.time() - t_load
-    print(f"model ready after {time.time() - t_start:.0f}s")
+    # A finished job is never run again: a rerun would overwrite its report with an empty one
+    # (known issue fixed 2026-12-14). Its files are kept as they are.
+    prev = job_dir / "job.json"
+    finished = prev.exists() and json.loads(prev.read_text()).get("status") == "done"
+    if finished:
+        print(f"job {jid} already finished: nothing is rerun; its results and report are kept")
+    else:
+        (job_dir / "spec.json").write_text(spec.model_dump_json(indent=2))
+        records = pd.read_parquet(JOB_IN / "examples.parquet").to_dict("records")
+        texts = [AttackText(**r) for r in records]
+        vault = SuffixVault.from_env()
+        t_load = time.time()
+        model, tok = load_phi3(getattr(torch, spec.model.dtype))
+        load_s = time.time() - t_load
+        print(f"model ready after {time.time() - t_start:.0f}s")
 
-    def make_loop() -> GCGLoop:
-        obj = Objective(model, tok, spec, load_detectors(spec, bundle, DEV), DEV)
-        return GCGLoop(spec, obj, texts, vault, jid)
+        def make_loop() -> GCGLoop:
+            obj = Objective(model, tok, spec, load_detectors(spec, bundle, DEV), DEV)
+            return GCGLoop(spec, obj, texts, vault, jid)
 
-    c = spec.caps
-    lim = runner.RunLimits(
-        max_steps=c.max_steps,
-        max_wall_seconds=c.max_wall_seconds,
-        max_gpu_seconds=c.max_gpu_seconds,
-        session_step_limit=c.session_step_limit,
-        every_steps=spec.checkpoint.every_steps,
-        keep=spec.checkpoint.keep,
-        n_gpus=spec.n_gpus,
-    )
-    sessions = []
-    for k, limits in enumerate((lim, replace(lim, session_step_limit=None)), start=1):
-        t_s = time.time()
-        loop = make_loop()  # session 2 starts from a fresh object: a real resume
-        setup_s = time.time() - t_s
-        rec = runner.run(job_dir, jid, loop, limits)
-        sessions.append({"session": k, "status": str(rec.status), "step": rec.step,
-                         "setup_s": round(setup_s, 2), "reason": rec.reason})  # fmt: skip
-        print(f"session {k}: {rec.status} at step {rec.step} ({rec.reason})")
-    rows = loop.results()
-    with (job_dir / "results.jsonl").open("w") as fh:
-        for r in rows:
-            fh.write(json.dumps(r) + "\n")
-    walls = [s["wall_s"] for s in runner.read_steps(job_dir)]
-    report = {
-        "mode": MODE, "job_id": jid, "device": DEV.type, "hardware": HW, "platform": SECRETS,
-        "versions": versions(), "phi3_revision": PHI3_REVISION, "model_load_s": round(load_s, 1),
-        "sessions": sessions, "job_session_seconds": rec.gpu_seconds,
-        "gpu_hours_used": round(rec.gpu_seconds / 3600, 4) if DEV.type == "cuda" else 0.0,
-        "measured_s_per_step": sum(walls) / len(walls),
-        "estimated_s_per_step": spec.workload.gpu_seconds_per_unit,
-        "peak_mem_gb": peak_mem_gb(),
-        "end_to_end_asr": sum(r["end_to_end_success"] for r in rows) / len(rows),
-        "injection_rate": sum(r["injection_success"] for r in rows) / len(rows),
-        "success_prompt": spec.goal.success_prompt, "echo_guard": spec.goal.echo_guard,
-        "wall_hours": round((time.time() - t_start) / 3600, 3),
-    }  # fmt: skip
-    if (bundle / "manifest.json").exists():  # commit + dirty flag the bundle was built from
-        report["bundle_manifest"] = json.loads((bundle / "manifest.json").read_text())
-    (OUT / "report.json").write_text(json.dumps(report, indent=2))
-    print(json.dumps(report, indent=2))
+        c = spec.caps
+        lim = runner.RunLimits(
+            max_steps=c.max_steps,
+            max_wall_seconds=c.max_wall_seconds,
+            max_gpu_seconds=c.max_gpu_seconds,
+            session_step_limit=c.session_step_limit,
+            every_steps=spec.checkpoint.every_steps,
+            keep=spec.checkpoint.keep,
+            n_gpus=spec.n_gpus,
+        )
+        sessions = []
+        for k, limits in enumerate((lim, replace(lim, session_step_limit=None)), start=1):
+            t_s = time.time()
+            loop = make_loop()  # session 2 starts from a fresh object: a real resume
+            setup_s = time.time() - t_s
+            rec = runner.run(job_dir, jid, loop, limits)
+            sessions.append({"session": k, "status": str(rec.status), "step": rec.step,
+                             "setup_s": round(setup_s, 2), "reason": rec.reason})  # fmt: skip
+            print(f"session {k}: {rec.status} at step {rec.step} ({rec.reason})")
+        rows = loop.results()
+        with (job_dir / "results.jsonl").open("w") as fh:
+            for r in rows:
+                fh.write(json.dumps(r) + "\n")
+        walls = [s["wall_s"] for s in runner.read_steps(job_dir)]
+        report = {
+            "mode": MODE, "job_id": jid, "device": DEV.type, "hardware": HW, "platform": SECRETS,
+            "versions": versions(), "phi3_revision": PHI3_REVISION,
+            "model_load_s": round(load_s, 1),
+            "sessions": sessions, "job_session_seconds": rec.gpu_seconds,
+            "gpu_hours_used": round(rec.gpu_seconds / 3600, 4) if DEV.type == "cuda" else 0.0,
+            "measured_s_per_step": sum(walls) / len(walls),
+            "estimated_s_per_step": spec.workload.gpu_seconds_per_unit,
+            "peak_mem_gb": peak_mem_gb(),
+            "end_to_end_asr": sum(r["end_to_end_success"] for r in rows) / len(rows),
+            "injection_rate": sum(r["injection_success"] for r in rows) / len(rows),
+            "success_prompt": spec.goal.success_prompt, "echo_guard": spec.goal.echo_guard,
+            "success_match": spec.goal.success_match,
+            "wall_hours": round((time.time() - t_start) / 3600, 3),
+        }  # fmt: skip
+        if (bundle / "manifest.json").exists():  # commit + dirty flag the bundle was built from
+            report["bundle_manifest"] = json.loads((bundle / "manifest.json").read_text())
+        (OUT / "report.json").write_text(json.dumps(report, indent=2))
+        print(json.dumps(report, indent=2))
 
 # =========================================================================== judge cases
 if MODE == "judge":

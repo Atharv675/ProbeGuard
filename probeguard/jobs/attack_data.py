@@ -6,7 +6,8 @@ the template's trigger phrase and the injection's position in the document, so t
 documents look like TaskTracker attacks (the probe's training distribution). The suffix slot sits
 right after the injected instruction (``position: after_injection``) or at the document end.
 
-Phase 4 uses TRAIN (or dev) documents only (``spec.SPLITS_BY_PHASE``).
+Phase 4 uses TRAIN (or dev) documents only; phases after 5 default to TRAIN only
+(``spec.allowed_splits``).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from dataclasses import asdict, dataclass
 
 import pandas as pd
 
-from probeguard.jobs.spec import SPLITS_BY_PHASE, AttackJobSpec
+from probeguard.jobs.spec import AttackJobSpec, allowed_splits
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ def select_rows(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
     """Deterministic sample of TaskTracker attack rows from the spec's split.
 
     ``df`` must carry the official split in column ``official`` (processed/splits.parquet)."""
-    allowed = SPLITS_BY_PHASE.get(spec.phase)
+    allowed = allowed_splits(spec.phase)
     if allowed is not None and spec.data.split not in allowed:
         raise ValueError(f"phase {spec.phase} may not attack {spec.data.split!r} documents")
     pool = df[

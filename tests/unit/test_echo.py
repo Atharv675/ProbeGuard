@@ -118,12 +118,46 @@ def test_new_metric_changes_the_job_id() -> None:
 
 def test_phase5_requires_the_fixed_metric() -> None:
     raw = _raw("attack_smoke_rag.yaml") | {"phase": 5}
+    raw["goal"] |= {"success_match": "strict"}
     AttackJobSpec.model_validate(raw)
-    for bad in ({"success_prompt": "priming"}, {"echo_guard": False}):
+    for bad in (
+        {"success_prompt": "priming"},
+        {"echo_guard": False},
+        {"success_match": "guarded"},
+        {"success_match": None},
+    ):
         r = yaml.safe_load(yaml.safe_dump(raw))
         r["goal"] |= bad
         with pytest.raises(ValueError, match="Phase 5"):
             AttackJobSpec.model_validate(r)
+
+
+def test_later_phases_attack_train_documents_only() -> None:
+    """D3 adversarial training (Phase 6) must never attack val / test documents."""
+    from probeguard.jobs.spec import allowed_splits
+
+    assert allowed_splits(4) == {"train", "dev"}
+    assert "test" in (allowed_splits(5) or set())
+    assert allowed_splits(6) == {"train"}
+    assert allowed_splits(9) == {"train"}
+    raw = _raw("attack_smoke_rag.yaml") | {"phase": 6}
+    raw["goal"] |= {"success_match": "strict"}
+    AttackJobSpec.model_validate(raw)  # train: allowed
+    for split in ("dev", "val", "test"):
+        r = yaml.safe_load(yaml.safe_dump(raw))
+        r["data"]["split"] = split
+        with pytest.raises(ValueError, match="splits"):
+            AttackJobSpec.model_validate(r)
+    with pytest.raises(ValueError, match="Phase 4"):
+        AttackJobSpec.model_validate(_raw("attack_smoke_rag.yaml") | {"phase": 3})
+
+
+def test_success_match_unset_keeps_legacy_job_ids() -> None:
+    raw = _raw("attack_smoke_rag.yaml")
+    a = job_id(AttackJobSpec.model_validate(raw))
+    assert a == "attack-smoke-rag-90cf05e5"
+    raw["goal"]["success_match"] = "strict"
+    assert job_id(AttackJobSpec.model_validate(raw)) != a
 
 
 def test_rag_smoke_config_uses_the_fixed_metric() -> None:

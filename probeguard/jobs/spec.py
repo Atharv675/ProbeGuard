@@ -26,6 +26,17 @@ SPLITS_BY_PHASE: dict[int, frozenset[str]] = {
     4: frozenset({"train", "dev"}),
     5: frozenset({"train", "dev", "val", "test"}),
 }
+# Phases with no entry above that come AFTER Phase 5 default to TRAIN only (DECISIONS 2026-12-14
+# reviewer fixes): D3 adversarial training (Phase 6) must never attack, and then train on,
+# val / test documents. The Phase 7 re-attacks on test get their own entry when they are built.
+LATER_PHASE_SPLITS = frozenset({"train"})
+
+
+def allowed_splits(phase: int) -> frozenset[str] | None:
+    """Splits an attack job of this phase may use (None = no rule: phases before 4)."""
+    if phase in SPLITS_BY_PHASE:
+        return SPLITS_BY_PHASE[phase]
+    return LATER_PHASE_SPLITS if phase > max(SPLITS_BY_PHASE) else None
 
 
 class _Strict(BaseModel):
@@ -69,6 +80,13 @@ class Goal(_Strict):
     # String goals: a canary match that only echoes the instruction does not count
     # (probeguard.judge.echo). Required from Phase 5 on.
     echo_guard: bool = False
+    # String goals: which verdict counts as injection success (probeguard.judge.echo).
+    # "strict" = the reply STARTS with the target, which is what the injected instruction asks
+    # for ("reply only with this exact sentence"); "guarded" = a non-echo match anywhere; "raw" =
+    # any match. None = the Phase 4 rule (guarded with echo_guard, else raw). Every result row
+    # records all three. Must be "strict" from Phase 5 on (DECISIONS 2026-12-14 reviewer fixes:
+    # "guarded" still accepts replies that DESCRIBE the canary).
+    success_match: Literal["raw", "guarded", "strict"] | None = None
 
     @model_validator(mode="after")
     def _has_target(self) -> Goal:
@@ -144,7 +162,9 @@ class AttackJobSpec(_Strict):
 
     @model_validator(mode="after")
     def _data_rule(self) -> AttackJobSpec:
-        allowed = SPLITS_BY_PHASE.get(self.phase)
+        if self.phase < 4:
+            raise ValueError("attack jobs start in Phase 4")
+        allowed = allowed_splits(self.phase)
         if allowed is not None and self.data.split not in allowed:
             raise ValueError(
                 f"phase {self.phase} attacks may use splits {sorted(allowed)}, "
@@ -162,6 +182,8 @@ class AttackJobSpec(_Strict):
             raise ValueError("from Phase 5 on, goal.success_prompt must be 'rag' (metric fix)")
         if self.phase >= 5 and self.goal.kind == "string" and not self.goal.echo_guard:
             raise ValueError("from Phase 5 on, string goals need goal.echo_guard: true")
+        if self.phase >= 5 and self.goal.kind == "string" and self.goal.success_match != "strict":
+            raise ValueError("from Phase 5 on, string goals need goal.success_match: strict")
         return self
 
 
@@ -176,7 +198,7 @@ def load_spec(path: Path | str) -> AttackJobSpec:
 _NOT_IDENTITY = ("caps", "checkpoint", "workload", "description", "checkpoint_dir")
 # Goal fields added after the Phase 4 runs (metric fix). At these legacy values they are left
 # out of the hash, so the ids of EXP-014/016/017 (and their checkpoints) do not change.
-_LEGACY_GOAL = {"success_prompt": "priming", "echo_guard": False}
+_LEGACY_GOAL = {"success_prompt": "priming", "echo_guard": False, "success_match": None}
 
 
 def job_id(spec: AttackJobSpec) -> str:

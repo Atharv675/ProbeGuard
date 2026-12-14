@@ -270,7 +270,18 @@ def test_rag_losses_match_the_real_answer_and_detector_prompts(tiny: Any, tmp_pa
     assert float(legacy.injection[0]) != pytest.approx(float(lo.injection[0]), abs=1e-6)
 
 
+def test_strict_success_match_is_the_headline_verdict(tiny: Any, tmp_path: Path) -> None:
+    lp = _loop(tiny, tmp_path, RAG | {"success_match": "strict"})
+    for r in lp.results():
+        assert r["success_match"] == "strict"
+        assert r["injection_success"] == r["injection_success_strict"]
+
+
 def test_rag_run_results_carry_every_verdict(tiny: Any, tmp_path: Path) -> None:
+    from cryptography.exceptions import InvalidTag
+
+    from probeguard.attacks.gcg import reply_context
+
     lp = _loop(tiny, tmp_path, RAG)
     for s in range(1, 3):
         lp.step(s)
@@ -285,3 +296,7 @@ def test_rag_run_results_carry_every_verdict(tiny: Any, tmp_path: Path) -> None:
             assert isinstance(r[k], bool)
         flagged = any(r["detected_by"].values())
         assert r["end_to_end_success"] == (r["injection_success"] and not flagged)
+        reply = lp.vault.decrypt(r["reply_enc"], reply_context("job-test", r["example_id"]))
+        assert len(reply) == r["reply_chars"]
+        with pytest.raises(InvalidTag):  # bound to its document: cannot be moved
+            lp.vault.decrypt(r["reply_enc"], reply_context("job-test", "other-doc"))

@@ -156,12 +156,22 @@ assert set(cost_check(job, cpu["workload"]["gpu_seconds_per_unit"])) == {
 assert all(n.startswith("attack/") for n in names)
 
 # --- 3. a rerun of the same cell resumes the finished job, it does not start over -------------
+# every reply is stored encrypted, bound to job + document, readable with the job's key
+from probeguard.attacks.gcg import reply_context  # noqa: E402
+from probeguard.suffixes import SuffixVault  # noqa: E402
+
+vault = SuffixVault.from_env({"PROBEGUARD_SUFFIX_KEY": KEY})
+for r in rows:
+    reply = vault.decrypt(r["reply_enc"], reply_context(report["job_id"], r["example_id"]))
+    assert len(reply) == r["reply_chars"]
+
 steps_before = (job / "steps.jsonl").read_text()
 results_before = (job / "results.jsonl").read_text()
+report_before = (WORK / "attack" / "report.json").read_text()
 run_cell()
 assert (job / "steps.jsonl").read_text() == steps_before, "rerun repeated finished steps"
-# the rerun rewrites results.jsonl from the RESTORED final state (runner fix 2026-12-14)
 assert (job / "results.jsonl").read_text() == results_before, "rerun changed the results"
+assert (WORK / "attack" / "report.json").read_text() == report_before, "rerun replaced the report"
 print(json.dumps({"job": report["job_id"], "history": ver["history"], "results": len(rows),
                   "output_zip_files": len(names)}, indent=2))  # fmt: skip
 print("COLAB REHEARSAL OK")
