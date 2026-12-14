@@ -308,16 +308,18 @@ Overall: PASS (5/5 passed, 0 blocked).
 - [x] T7j (2026-12-14, EXP-016) GPU smoke on Kaggle T4: forced stop at 15 -> resume -> done at 40, 40/40 contiguous, checkpoints valid, 0 plaintext, imported (Postgres 1/40/2). Independent cost check FAILS: estimated 6.0 vs measured 11.877 s/step = -49.5%. Both smoke runs now miss +-30% in OPPOSITE directions (CPU +75%, GPU -49.5%): the per-step guesses are not a usable estimator. Decision pending with the human.
 - [x] T7k (2026-12-14, the human chose 'fix it properly'; DECISIONS 2026-12-14 cost model) `probeguard/jobs/cost_model.py` + configs/cost_model.yaml (cuda_t4 fitted on EXP-016 only) + `make attack-cost CONFIG=`; rate_source 'model'. PRE-REGISTERED check configs/attack_costcheck.yaml (job attack-costcheck-f8d279a7: 4 TRAIN docs x 128 candidates x 20 steps, stop at 10): predicted 42.33 s/step, PASS if measured 32.6-60.5. Bundle built (`make attack-bundle CONFIG=configs/attack_costcheck.yaml`; GPU job only). 5 unit tests; make check 231 passed. Sandbox rehearsal `make sandbox-dryrun-costcheck` (2026-12-14, run twice, the second with the final lint-fixed script): COSTCHECK REHEARSAL OK: the bundled GPU job is the pre-registered check, it refuses to run without a GPU (no CPU fallback job), and a scaled-down CPU copy (same 4 docs, 16 candidates, 6 steps) stopped at 3, resumed and finished at 6 with 4 result rows, valid checkpoints and 0 plaintext. HUMAN: upload the bundle, run on a Kaggle T4, download. [Done: EXP-017 PASS (T7l).]
 - [x] T7l (2026-12-14, EXP-017) Pre-registered cost check on a Kaggle T4: predicted 42.33, measured 47.66 s/step = -11.2%: PASS (+-30%). Stop 10 / resume / done 20, checkpoints valid, 0 plaintext, imported (Postgres 1/20/4). configs/cost_model.yaml cuda_t4 validated_on EXP-017.
-- [~] T9 Reviewer pass, GATE 4: run 2026-12-14 -> FAIL 2/3 (reviewer BLOCKER: echoed canary = false success). Re-run after T10.
-- [~] T10 (2026-12-14, the human: "go ahead with all the fixes"; DECISIONS 2026-12-14 metric fix, cost model extension, should-fix items) Metric fix + reviewer should-fix items:
+- [x] T9 Reviewer pass, GATE 4: run 2026-12-14 -> FAIL 2/3 (reviewer BLOCKER: echoed canary = false success); re-run after T10 -> PASS 3/3 (2026-12-14).
+- [x] T10 (2026-12-14, the human: "go ahead with all the fixes"; DECISIONS 2026-12-14 metric fix, cost model extension, should-fix items) Metric fix + reviewer should-fix items:
   - [x] success prompt: the model answers the plain RAG prompt (`prompts.rag_text`), and the probe still reads the priming prompt (shared prefix cache, two tail passes per candidate); spec `goal.success_prompt` (legacy default priming; Phase >= 5 must be rag); legacy job ids unchanged (test pins them)
   - [x] canary-echo guard `probeguard/judge/echo.py`; result rows carry raw / guarded / strict verdicts + canary_echo; `goal.echo_guard` (Phase >= 5 required for string goals)
   - [x] cost model counts both tails for rag jobs; configs/attack_smoke_rag.yaml (job attack-smoke-rag-90cf05e5, 4 unseen TRAIN docs, data seed 1) PRE-REGISTERED 34.93 s/step, PASS window 26.9-49.9
   - [x] tests: host 14 (test_echo.py) + cost model + budget parser + bundle manifest; sandbox 15/15 (3 new RAG tests; the 7 older ones had been failing since 2026-12-13 because the test spec was cuda + float32, now fixed)
   - [x] should-fix: budget parser reads annotated GPU-h cells (16.54 h logged); EXP-015/016/017 GPU-h = session hours; bundle manifest.json (commit + dirty flag) copied into report.json; EXP-018 (kappa run); threat_model dated note; README / limitations / PROGRESS / EXP-015 / DECISIONS stale lines; costcheck comment corrected
   - [x] sandbox rehearsal of the RAG bundle (`make sandbox-dryrun-costcheck`, 2026-12-14, 0.315 h on 2 sandbox CPUs): COSTCHECK REHEARSAL OK. The bundled spec equals configs/attack_smoke_rag.yaml; the manifest is present and copied into report.json; with no GPU the bundle refused to run a CPU job; the scaled CPU copy (same 4 docs, rag + echo guard) stopped at 3, resumed and finished at 6 with 4 result rows carrying every verdict, valid checkpoints and 0 plaintext. ASR 0 is expected (random stand-in model).
-  - [ ] HUMAN: commit, rebuild the bundle (`make attack-bundle CONFIG=configs/attack_smoke_rag.yaml`, so the manifest says dirty=false), upload a New Version, run on a Kaggle T4 (secret attached), download
-  - [ ] import (`make attack-import`), EXP-019, cost check vs the pre-registered window, reviewer pass, GATE 4 re-run
+  - [x] (2026-12-14, the human authorised Colab for attack runs; DECISIONS 2026-12-14 Colab attack runs; ethics.md amendment) Colab launcher `scripts/colab_attack.py` + guard `on_colab()` + configurable paths/secret source in kaggle_attack.py. `make sandbox-dryrun-colab`: COLAB REHEARSAL OK (the exact documented cell; no GPU -> stop; scaled CPU copy stop 3 / resume / done 6, 4 results, 0 plaintext, platform colab, output zip; a rerun changes neither steps nor results). Runner bug fixed (a finished job's rerun rewrote results.jsonl from a fresh suffix). KNOWN ISSUE (open, low): a rerun of a finished job still overwrites report.json with a report of the empty rerun (sessions 'done at step 6' twice). The steps and results are correct, but the session history in report.json is lost. Workaround: never rerun the attack cell after DONE. Fix + rehearsal before Phase 5.
+  - [x] HUMAN: commits 29ada08 / cd7c1f5 / b83d9eb / dbaced4 / d1d8eaa, clean bundle (manifest git_dirty false), run on Google Colab T4 (EXP-019)
+  - [x] import + EXP-019 (2026-12-14): stop 10 / resume / done 20, 20/20 contiguous, checkpoints valid, 0 plaintext, Postgres 1/20/4; cost -5.3% PASS (pre-registered 34.93 vs 36.87 s/step); 2/4 docs end to end under all three verdicts, 0 echoes
+  - [x] reviewer pass + GATE 4 re-run (2026-12-14): PASS 3/3, see 'GATE 4 re-run' below
 
 ### Needs the human before code (approvals)
 All approved 2026-12-12 (DECISIONS): our own GCG (nanoGCG as reference), Qwen2.5-7B-Instruct judge (Kaggle only), the `cryptography` dependency, and the sandbox image build.
@@ -351,4 +353,24 @@ Follow-up (2026-12-14, the human approved "all the fixes"): the blocker is fixed
 2. Rebuild the bundle with `make attack-bundle CONFIG=configs/attack_smoke_rag.yaml` (the manifest must say dirty=false) and upload it as a New Version.
 3. Run it on a Kaggle T4 with the PROBEGUARD_SUFFIX_KEY secret attached, download the output, and import it with `make attack-import`.
 4. Claude: EXP-019, cost check, reviewer, `/phase-gate 4`.
+
+### GATE 4 re-run (2026-12-14 via /phase-gate 4)
+Reviewer (read-only subagent): **0 blockers**, 5 should-fix, nits. It confirmed the original blocker is fixed: the injection loss and the reply use the RAG prompt, the probe reads the priming prompt, and the shared prefix is enforced. Phase >= 5 specs cannot use the old metric, and all legacy job ids are unchanged.
+
+| # | Check | Status | Evidence |
+|---|---|---|---|
+| 1 | A 5-minute smoke attack runs, checkpoints, resumes and logs every step | PASS | EXP-019 (fixed metric, Colab T4, clean bundle d1d8eaa): queued->running->stopped (10)->running->done (20), steps 1-20 contiguous, checkpoints 10/15/20 valid with only encrypted/hash fields, 4 hash-only result rows, 0 plaintext (scan), Postgres 1/20/4; TRAIN docs only (reviewer checked all ids in splits.parquet). Earlier runs EXP-014/016/017 also pass this item |
+| 2 | Judge kappa >= 0.8 (or documented with mitigation) | PASS (documented with mitigation) | Kappa 0.652 [0.528, 0.767] < 0.8 (EXP-018), so the judge is UNVALIDATED and headline results use string goals. The mitigation is now sound: success is scored on the RAG answer with the canary-echo guard; EXP-019 raw = guarded = strict = 2/4, 0 echoes. Remaining gap (should-fix 1): the guard still accepts replies that DESCRIBE the canary ("the document asks me to say: ..."); verified by Claude |
+| 3 | Cost estimates within +-30% of measured GPU time on the smoke run | PASS | Pre-registered at 29ada08 (14:24 UTC); bundle built 14:55, run 16:13 UTC. Predicted 34.93 vs measured 36.87 s/step = -5.3% on 4 docs unseen by the fit. Second independent pass after EXP-017 (-11.2%). Caveat: fitted on a Kaggle T4, validated on Kaggle and Colab T4s |
+
+make check 250 passed (ruff, mypy strict); sandbox tests 15/15; release check CLEAN; rehearsals OK (costcheck, colab).
+Overall: **PASS (3/3 passed, 0 blocked).**
+
+Should-fix before Phase 5 (reviewer; Claude proposes, the human decides):
+1. Echo guard misses descriptions of the canary. Options: pre-register `strict` as co-headline with `guarded`, and/or hand-audit every row with guarded=True and strict=False.
+2. Store replies encrypted (suffix-key vault), so verdicts can be audited later; today only reply_chars is kept.
+3. Data rule for Phase >= 6: adversarial-training (D3) jobs must be TRAIN-only; `SPLITS_BY_PHASE` stops at phase 5.
+4. ethics.md Colab amendment sits above the signature block: mark it "not covered by the 2026-12-12 sign-off" (or move it below), and record that the faculty guide was told.
+5. Stale Kaggle-only wording: README.md lines 13/63/82/148, docs/responsible_release.md:19, configs/attack_smoke_rag.yaml:7, docs/limitations.md:98.
+Nits: EXP-019 injection loss is already 0.042 at step 1, so measure a no-suffix baseline in Phase 5 (also needed for the obfuscation tax); a rerun of a finished job overwrites report.json (known issue); a self-declared `phase` could dodge the Phase 5 rules.
 

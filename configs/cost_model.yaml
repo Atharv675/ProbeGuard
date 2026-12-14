@@ -6,6 +6,7 @@ cuda_t4:
   eps: 0.034518       # s per generated token per document (greedy evaluation)
   fitted_on: EXP-016 attack-smoke-38d69cf0 (2 docs, 64 candidates, 40 steps)
   validated_on: EXP-017 attack-costcheck-f8d279a7 (4 docs, 128 candidates; predicted 42.33, measured 47.66 s/step, -11.2%, PASS)
+  validated_on_2: EXP-019 attack-smoke-rag-90cf05e5 (rag two-pass extension, 4 unseen docs, 64 candidates; Colab T4; predicted 34.93, measured 36.87 s/step, -5.3%, PASS)
 cpu_kaggle:
   alpha: 0.042518     # Kaggle CPU x4, fp32
   eps: 1.3235
