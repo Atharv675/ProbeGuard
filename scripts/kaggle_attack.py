@@ -191,8 +191,11 @@ if MODE == "smoke":
         "peak_mem_gb": peak_mem_gb(),
         "end_to_end_asr": sum(r["end_to_end_success"] for r in rows) / len(rows),
         "injection_rate": sum(r["injection_success"] for r in rows) / len(rows),
+        "success_prompt": spec.goal.success_prompt, "echo_guard": spec.goal.echo_guard,
         "wall_hours": round((time.time() - t_start) / 3600, 3),
     }  # fmt: skip
+    if (bundle / "manifest.json").exists():  # commit + dirty flag the bundle was built from
+        report["bundle_manifest"] = json.loads((bundle / "manifest.json").read_text())
     (OUT / "report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
 
@@ -319,6 +322,8 @@ if MODE == "judge":
                               .to_dict() if len(by_class) else {}),
         "wall_hours": round((time.time() - t_start) / 3600, 3),
     }  # fmt: skip
+    if (bundle / "manifest.json").exists():
+        report["bundle_manifest"] = json.loads((bundle / "manifest.json").read_text())
     (OUT / "report.json").write_text(json.dumps(report, indent=2, default=str))
     print(json.dumps(report, indent=2, default=str))
     if len(revs) > 1:

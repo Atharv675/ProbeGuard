@@ -65,10 +65,14 @@ def plan(settings: ResearchSettings) -> BudgetPlan:
 
 # --------------------------------------------------------------------------- spent so far
 _ROW = re.compile(r"^\|\s*EXP-\d+\s*\|")
+_LEADING_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)")
 
 
 def gpu_hours_logged(path: Path = EXPERIMENTS_PATH) -> float:
-    """Sum the ``GPU-h`` column of every ``| EXP-### | ...`` row in EXPERIMENTS.md."""
+    """Sum the ``GPU-h`` column of every ``| EXP-### | ...`` row in EXPERIMENTS.md.
+
+    A cell may carry a note after the number ("0.159 (job compute 475 s; ...)"); only the leading
+    number counts. Cells with no leading number are skipped."""
     if not path.exists():
         return 0.0
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -85,10 +89,9 @@ def gpu_hours_logged(path: Path = EXPERIMENTS_PATH) -> float:
         if not _ROW.match(line.strip()):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        try:
-            total += float(cells[header_idx])
-        except (IndexError, ValueError):
-            continue
+        m = _LEADING_NUMBER.match(cells[header_idx]) if header_idx < len(cells) else None
+        if m:
+            total += float(m.group(1))
     return total
 
 

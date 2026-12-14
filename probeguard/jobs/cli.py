@@ -14,8 +14,10 @@ Attack code itself never runs here (``probeguard.attacks`` refuses to import on 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
 import shutil
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -61,10 +63,36 @@ def tasktracker_frame(data: Path) -> pd.DataFrame:
     return df.merge(sp, on="id", how="left")
 
 
+def _git(*args: str) -> str:
+    """Read-only git query (rev-parse / status); '' when git or the repo is missing."""
+    try:
+        out = subprocess.run(
+            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=False, timeout=30
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.rstrip() if out.returncode == 0 else ""  # keep the leading status column
+
+
+def bundle_manifest(specs: Sequence[Any], configs: Sequence[Path]) -> dict[str, Any]:
+    """What a bundle was built from: commit, uncommitted changes, configs and job ids. Kaggle
+    copies it into report.json, so every EXPERIMENTS row can name the exact code it ran."""
+    status = [ln for ln in _git("status", "--porcelain").splitlines() if ln.strip()]
+    return {
+        "git_hash": _git("rev-parse", "HEAD") or None,
+        "git_dirty": bool(status),
+        "dirty_paths": [ln[3:] for ln in status][:100],
+        "built_utc": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "configs": [Path(c).name for c in configs],
+        "jobs": {s.device: job_id(s) for s in specs},
+    }
+
+
 def cmd_bundle(a: argparse.Namespace) -> int:
     """One bundle, one job per device: jobs/<device>/{spec.json, examples.parquet}. The Kaggle
     script runs the job that matches the device it gets (GPU if usable, else CPU)."""
-    specs = [load_spec(c) for c in (a.config or DEFAULT_CONFIGS)]
+    configs = [Path(c) for c in (a.config or DEFAULT_CONFIGS)]
+    specs = [load_spec(c) for c in configs]
     devices = [s.device for s in specs]
     if len(set(devices)) != len(devices):
         raise SystemExit(f"one config per device, got {devices}")
@@ -105,6 +133,10 @@ def cmd_bundle(a: argparse.Namespace) -> int:
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_attack.py", out / "kaggle_attack.py")
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge_tpu.py", out / "kaggle_judge_tpu.py")
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge.py", out / "kaggle_judge.py")
+    manifest = bundle_manifest(specs, configs)
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    dirty = f", DIRTY ({len(manifest['dirty_paths'])} paths)" if manifest["git_dirty"] else ""
+    print(f"[bundle] code at {manifest['git_hash']}{dirty}")
     zip_path = shutil.make_archive(str(out), "zip", out)
     size = Path(zip_path).stat().st_size / 1e6
     print(f"[bundle] {len(cases)} judge cases ({int(cases['is_attack'].sum())} attacks)")
@@ -159,6 +191,17 @@ def cmd_import(a: argparse.Namespace) -> int:
     summary = {"verify": ver, "cost": cost, "end_to_end_asr": asr, "injection_rate": inj,
                "n_documents": len(rows),
                "suffix_hash": rows[0]["suffix_hash"] if rows else None}  # fmt: skip
+    goal = spec_raw.get("goal", {})
+    summary["success_prompt"] = goal.get("success_prompt", "priming")
+    summary["echo_guard"] = bool(goal.get("echo_guard", False))
+    for k in (
+        "raw",
+        "guarded",
+        "strict",
+    ):  # string-verdict variants (metric fix); old jobs lack them
+        vals = [r.get(f"injection_success_{k}") for r in rows]
+        if rows and all(v is not None for v in vals):
+            summary[f"injection_rate_{k}"] = sum(bool(v) for v in vals) / len(rows)
     report = job_dir.parent / "report.json"
     if report.exists():
         summary["session_report"] = json.loads(report.read_text(encoding="utf-8"))

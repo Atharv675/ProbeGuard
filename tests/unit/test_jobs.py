@@ -275,3 +275,19 @@ def test_resume_after_hard_kill_trims_unsaved_steps(tmp_path: Path) -> None:
     assert "ended without a clean stop" in reasons
     assert "dropped 2 unsaved step rows" in reasons
     assert rec.wall_seconds > killed.wall_seconds
+
+
+def test_bundle_manifest_records_commit_and_dirty_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    from probeguard.jobs import cli
+
+    answers = {("rev-parse", "HEAD"): "abc123", ("status", "--porcelain"): " M docs/x.md\n?? y.py"}
+    monkeypatch.setattr(cli, "_git", lambda *a: answers[a])
+    spec = load_spec(REPO_ROOT / "configs" / "attack_smoke_rag.yaml")
+    m = cli.bundle_manifest([spec], [REPO_ROOT / "configs" / "attack_smoke_rag.yaml"])
+    assert m["git_hash"] == "abc123"
+    assert m["git_dirty"] is True
+    assert m["dirty_paths"] == ["docs/x.md", "y.py"]
+    assert m["jobs"] == {"cuda": job_id(spec)}
+    assert m["configs"] == ["attack_smoke_rag.yaml"]
+    monkeypatch.setattr(cli, "_git", lambda *a: "abc123" if a[0] == "rev-parse" else "")
+    assert cli.bundle_manifest([spec], [])["git_dirty"] is False

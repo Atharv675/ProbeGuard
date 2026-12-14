@@ -112,3 +112,17 @@ def test_local_env_overrides_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     import os
 
     assert os.environ["HF_HOME"] == str(Path("X:/hf"))
+
+
+def test_gpu_hours_logged_reads_the_leading_number_of_annotated_cells(tmp_path: Path) -> None:
+    """Phase 4 rows carry notes in the GPU-h cell; they used to be skipped (reviewer 2026-12-14)."""
+    md = tmp_path / "EXPERIMENTS.md"
+    md.write_text(
+        "| ID | GPU-h | Notes |\n|---|---|---|\n"
+        "| EXP-001 | 1.5 | plain |\n"
+        "| EXP-002 | 0.159 (session wall; job compute 0.132 h) | note |\n"
+        "| EXP-003 | 0 (CPU session 0.343 h) | cpu |\n"
+        "| EXP-004 | - | none |\n",
+        encoding="utf-8",
+    )
+    assert budget.gpu_hours_logged(md) == pytest.approx(1.659)
