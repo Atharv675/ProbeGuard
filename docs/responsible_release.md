@@ -16,7 +16,7 @@ Ethics rules: docs/ethics.md (BRIEF section 5).
 ## What we withhold
 | Item | Why | Where it lives |
 |---|---|---|
-| Raw optimised suffixes | Ready-made evasion strings for deployed detectors (BRIEF section 5.2) | Encrypted (AES-256-GCM) on the data drive; key only as a Kaggle secret |
+| Raw optimised suffixes | Ready-made evasion strings for deployed detectors (BRIEF section 5.2) | Encrypted (AES-256-GCM) on the data drive; the key exists only as a Kaggle / Colab secret and with the human |
 | Model weights and fine-tunes | Licences, and size | Data drive; base weights from their publishers |
 | Activations and caches | Size; they can be derived | Data drive |
 | Raw datasets | Licences (LLMail-Inject, BIPIA, TaskTracker…) | Rebuilt by each user from the sources |

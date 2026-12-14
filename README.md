@@ -10,7 +10,8 @@ open models: nothing is ever sent to a third-party AI service.
 - Current state and next step: [docs/PROGRESS.md](docs/PROGRESS.md)
 - Results so far: [results/SUMMARY.md](results/SUMMARY.md)
 
-> **Ethics in one paragraph.** We attack only models running on our own compute (Kaggle notebooks).
+> **Ethics in one paragraph.** We attack only models running on our own compute (Kaggle notebooks, or
+> Google Colab since 2026-12-14).
 > Attack code is unit-tested only inside a hardened, offline Docker sandbox. Raw optimised suffixes
 > are never published. They are stored encrypted, shown masked, and identified by hash. The public
 > API has no attack endpoints. See [docs/ethics.md](docs/ethics.md),
@@ -60,7 +61,7 @@ CIs (BRIEF section 2.5).
 | 1 | Data foundation (TaskTracker, LLMail-Inject, BIPIA, AgentDojo text, hard and matched negatives, splits) | done |
 | 2 | Activation extraction (Phi-3-mini, 17 layers, Kaggle T4) | done |
 | 3 | Baseline detectors and shortcut audit; H2 and H5 answered | done (GATE 3 PASS) |
-| 4 | Attack infrastructure and success judge | **in progress**: smoke runs and judge run done; judge unvalidated (kappa 0.65), headline results use string goals; cost model passed its pre-registered check (EXP-017, −11.2%); GATE 4 failed on an unsound success metric, now fixed (RAG answer + canary-echo guard); fixed-metric smoke run pending on Kaggle |
+| 4 | Attack infrastructure and success judge | **in progress**: smoke runs and judge run done; judge unvalidated (kappa 0.65), headline results use string goals; GATE 4 failed on an unsound success metric, fixed (RAG answer + canary-echo guard; strict match from Phase 5); fixed-metric smoke run EXP-019 (Colab T4) and cost checks EXP-017 (−11.2%) / EXP-019 (−5.3%) pass; **GATE 4 re-run PASS 3/3** |
 | 5 | Part 1: break | planned. Evaluation code (`probeguard/evaluation/attack_metrics.py`) is ready |
 | 6–7 | Part 2: defend, then adaptive re-attack | planned |
 | 8 | Dashboard II and hardened API | started early: API hardening, pages 6/7/9, load-test tool done |
@@ -79,7 +80,7 @@ probeguard/            Python package
   probes/              standard / matched-negative / metric probes, ensembles, shortcut baseline
   classifiers/         Prompt Guard 2, ProtectAI v2, own DeBERTa, GPT-2 perplexity
   evaluation/          metrics + bootstrap CIs, Phase 3 runner, attack metrics (ASR, budgets, obfuscation tax)
-  attacks/             multi-objective GCG (imports ONLY inside the sandbox or on Kaggle)
+  attacks/             multi-objective GCG (imports ONLY inside the sandbox, on Kaggle or on Colab)
   jobs/                job spec, state machine, checkpoints, resumable runner, Kaggle bundle / import
   judge/               regex + LLM judge, label sheets + kappa, static-shape decoder (TPU)
   api/                 FastAPI app, security (JWT, roles, rate limits, audit log), stores
@@ -145,7 +146,7 @@ Running pieces on their own: `make api` (uvicorn) and `make dashboard` (Vite dev
 | Probes | `make probes`, `probes-metric`, `probes-ensembles`, `probes-lodo` | laptop CPU | probe weights + scores |
 | Phase 3 evaluation (reads test ONCE) | `make eval-phase3` | laptop CPU | `results/detection`, `h2`, `h5`, `lodo`, … |
 | Attack bundle | `make attack-bundle` | laptop | `$DATA/kaggle/probeguard-attack.zip` |
-| Attack smoke / judge | `scripts/kaggle_attack.py`, `scripts/kaggle_judge_tpu.py` | Kaggle (GPU, CPU or TPU) | job folders, judge files |
+| Attack smoke / judge | `scripts/kaggle_attack.py`, `scripts/colab_attack.py`, `scripts/kaggle_judge_tpu.py` | Kaggle (GPU, CPU or TPU) or Google Colab (T4) | job folders, judge files |
 | Import a job | `make attack-import DIR=…` | laptop | verification + Postgres rows + `results/phase4/` |
 | Judge label sheets / kappa | `make judge-sheets DIR=…`, `make judge-kappa` | laptop | blind sheets, `results/phase4/judge_kappa.json` |
 | GPU cost before any launch | `make cost CONFIG=configs/….yaml` | laptop | GPU-seconds, INR, remaining budget |
@@ -189,8 +190,8 @@ Running pieces on their own: `make api` (uvicorn) and `make dashboard` (Vite dev
 5. Download the output to `$DATA/attacks/…` and import it (table above).
 
 ### Sandbox (attack code on the laptop)
-Attack code never runs on the host. `probeguard.attacks` refuses to import outside the sandbox or
-Kaggle. Unit tests for it run in a container with no network, a read-only filesystem, a non-root
+Attack code never runs on the host. `probeguard.attacks` refuses to import outside the sandbox,
+Kaggle or Colab. Unit tests for it run in a container with no network, a read-only filesystem, a non-root
 user, all capabilities dropped, no-new-privileges, CPU/memory/pid limits, and no data drive or
 secrets mounted:
 ```bash
@@ -199,6 +200,7 @@ make sandbox-test        # pytest -m sandbox inside the container
 make sandbox-dryrun      # rehearses kaggle_attack.py end to end with tiny random models
 make sandbox-dryrun-tpu  # rehearses kaggle_judge_tpu.py (CPU stand-in) incl. resume and hand-over
 make sandbox-dryrun-costcheck  # rehearses a pre-registered GPU bundle (spec = its config file)
+make sandbox-dryrun-colab      # rehearses the exact Colab cell of scripts/colab_attack.py
 ```
 Run `make sandbox-test` after every change to `probeguard/jobs/spec.py` or `probeguard/attacks`.
 

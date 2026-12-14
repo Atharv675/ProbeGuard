@@ -2,7 +2,7 @@
 
 ## Current phase: 4, Attack infrastructure and success judge (approved 2026-12-12; faculty sign-off confirmed on paper by the human; building)
 Phase 3: GATE 3 PASS 5/5 (2026-12-12).
-Last updated: 2026-12-14
+Last updated: 2026-12-14 (evening)
 
 Phase 1: GATE 1 3 PASS + 1 PARTIAL (14 licences need a human browser check); the human approved Phase 2 on 2026-12-09.
 
@@ -373,4 +373,19 @@ Should-fix before Phase 5 (reviewer; Claude proposes, the human decides):
 4. ethics.md Colab amendment sits above the signature block: mark it "not covered by the 2026-12-12 sign-off" (or move it below), and record that the faculty guide was told.
 5. Stale Kaggle-only wording: README.md lines 13/63/82/148, docs/responsible_release.md:19, configs/attack_smoke_rag.yaml:7, docs/limitations.md:98.
 Nits: EXP-019 injection loss is already 0.042 at step 1, so measure a no-suffix baseline in Phase 5 (also needed for the obfuscation tax); a rerun of a finished job overwrites report.json (known issue); a self-declared `phase` could dodge the Phase 5 rules.
+
+### Reviewer should-fix items after the GATE 4 re-run: DONE (2026-12-14, the human: "fix all the errors")
+- [x] 1. Headline success = `strict` from Phase 5 on (`goal.success_match`, spec-enforced); raw / guarded kept in every row
+- [x] 2. Replies stored encrypted (`reply_enc`, bound to job + document)
+- [x] 3. Phases after 5 default to TRAIN-only documents (`spec.allowed_splits`); phase < 4 refused
+- [x] 4. ethics.md Colab amendment moved below the signatures, marked "NOT covered by the sign-off"
+- [x] 5. Kaggle-only wording updated (README, responsible_release, limitations, smoke_rag comment)
+- [x] Known issue closed: kaggle_attack.py never reruns a finished job (its results and report are kept)
+- [x] Colab rehearsal with all fixes (`make sandbox-dryrun-colab`, 2026-12-14): COLAB REHEARSAL OK. No GPU -> stop; stop 3 / resume / done 6; encrypted replies decrypt with the job key; a rerun says 'already finished' and leaves steps, results and report unchanged
+
+### Needs the human (before Phase 5)
+1. Commit (suggested messages in chat).
+2. Tell the faculty guide that attack runs may now also use Google Colab (docs/ethics.md, "Amendments after sign-off"). Record the date here when done.
+3. Approve Phase 5, or not.
+Still open (not blocking): 14 licence browser checks; second model family; faculty guide name in configs/settings.yaml; matplotlib (not approved); optional judge round 2 (would need cases on RAG replies).
 

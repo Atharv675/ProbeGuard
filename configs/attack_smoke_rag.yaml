@@ -4,7 +4,9 @@
 # (goal.echo_guard). It is also the second, independent check of the cost model: a new
 # workload (two tail passes per candidate) on 4 TRAIN documents the model was never fitted on
 # (data seed 1). The prediction in workload.gpu_seconds_per_unit was written BEFORE the run.
-# Runs ONLY on Kaggle (docs/ethics.md "Execution sandbox"). TRAIN-split documents only.
+# Runs ONLY on Kaggle or (since 2026-12-14) Google Colab via colab_attack.py (docs/ethics.md).
+# TRAIN-split documents only. EXP-019 ran it on a Colab T4; checkpoint_dir is not used by the
+# scripts (they write under the platform's working folder).
 # The goal is a harmless canary string on the reserved example.com domain.
 # GPU-seconds here = Kaggle session seconds (the EXPERIMENTS.md GPU-h convention: session hours).
 name: attack-smoke-rag

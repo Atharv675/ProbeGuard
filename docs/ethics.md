@@ -69,8 +69,20 @@ team's laptop:
    in the shared tables. Who may decrypt them, and where, is decided before the Attack Lab reveal
    button is built (Phase 5).
 
-**Amendment 2026-12-14 (the human's decision: "i authorize it since even it has T4"; this note
-adds to point 1 and changes no signed text; tell the faculty guide):** attack jobs may also run
+## Sign-off
+I have read this plan and `docs/threat_model.md` and approve attack work starting in Phase 4.
+
+| Role | Name | Signature | Date |
+|---|---|---|---|
+| Faculty guide | ____________________ | ____________________ | __________ |
+| Student lead | ____________________ | ____________________ | __________ |
+
+## Amendments after sign-off
+
+**Amendment 2026-12-14. NOT covered by the sign-off above** (that was signed on paper before this
+date). The human decided it ("i authorize it since even it has T4"). It adds to point 1 of
+"Execution sandbox" and changes no signed text. The faculty guide is to be told; PROGRESS records
+when: attack jobs may also run
 on **Google Colab**, under the same rules as Kaggle. Colab is a remote, throw-away Google
 container with its own GPU, so nothing runs on the laptop. Conditions:
 - only the bundled launcher `colab_attack.py` runs the job, unchanged, as ONE cell;
@@ -84,11 +96,3 @@ container with its own GPU, so nothing runs on the laptop. Conditions:
 The code guard (`probeguard/isolation.py`) now also accepts a real Colab runtime: the
 `google.colab` package and `/content` must both be present, on Linux. DECISIONS 2026-12-14
 (Colab attack runs).
-
-## Sign-off
-I have read this plan and `docs/threat_model.md` and approve attack work starting in Phase 4.
-
-| Role | Name | Signature | Date |
-|---|---|---|---|
-| Faculty guide | ____________________ | ____________________ | __________ |
-| Student lead | ____________________ | ____________________ | __________ |
