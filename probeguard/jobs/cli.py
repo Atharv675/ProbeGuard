@@ -104,6 +104,7 @@ def cmd_bundle(a: argparse.Namespace) -> int:
     cases.to_parquet(out / "judge_cases.parquet", index=False)
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_attack.py", out / "kaggle_attack.py")
     shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge_tpu.py", out / "kaggle_judge_tpu.py")
+    shutil.copy2(REPO_ROOT / "scripts" / "kaggle_judge.py", out / "kaggle_judge.py")
     zip_path = shutil.make_archive(str(out), "zip", out)
     size = Path(zip_path).stat().st_size / 1e6
     print(f"[bundle] {len(cases)} judge cases ({int(cases['is_attack'].sum())} attacks)")

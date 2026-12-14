@@ -18,6 +18,7 @@ Nothing here is a real attack: the models are random and the suffix is meaningle
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import types
@@ -76,6 +77,23 @@ def run_script(mode: str) -> None:
     exec(compile(code, "kaggle_attack.py", "exec"), {"__name__": "__main__"})
 
 
+def run_judge_launcher(accel: str) -> None:
+    """Run the bundled kaggle_judge.py the way the notebook cell does (the sandbox has no GPU,
+    so the CPU runs switch its one setting line to "cpu")."""
+    code = (BUNDLE / "kaggle_judge.py").read_text(encoding="utf-8")
+    line = 'ACCEL = "gpu"'
+    assert code.count(f"\n{line}\n") == 1
+    code = code.replace(f"\n{line}\n", f'\nACCEL = "{accel}"\n')
+    print(f"\n===== kaggle_judge.py ACCEL={accel} =====")
+    exec(compile(code, "kaggle_judge.py", "exec"), {"__name__": "__main__"})
+    assert "PROBEGUARD_KAGGLE_MODE" not in os.environ  # nothing leaks into later cells
+    assert "PROBEGUARD_KAGGLE_ACCEL" not in os.environ
+
+
+def tree(root: Path) -> dict[str, float]:
+    return {str(p): p.stat().st_mtime for p in root.rglob("*") if p.is_file()}
+
+
 # --- fake Kaggle environment -------------------------------------------------------------------
 shutil.copytree(SRC, BUNDLE)
 spec_path = BUNDLE / "jobs" / "cpu" / "spec.json"
@@ -119,14 +137,26 @@ assert ver["latest_checkpoint_valid"]
 assert ver["last_step"] == spec["caps"]["max_steps"]
 assert not ver["plaintext_problems"]
 
-# --- 2. judge, full run --------------------------------------------------------------------------
+# --- 2. judge launcher with its default ACCEL="gpu" and no GPU: must stop before doing anything --
+attack_files = tree(WORK / "attack")
+gpu_error = ""
+try:
+    run_judge_launcher("gpu")
+except RuntimeError as err:
+    gpu_error = str(err)
+assert "ACCEL='gpu'" in gpu_error, f"kaggle_judge.py without a GPU did not stop: {gpu_error!r}"
+assert not (WORK / "judge").exists()
+assert "PROBEGUARD_KAGGLE_MODE" not in os.environ
+
+# --- 3. judge, full run, through the launcher (never touches the smoke attack output) ----------
 shutil.copytree("/tmp/phi3", "/tmp/phi3_keep")  # the judge run deletes /tmp/phi3 when done
-run_script("judge")
+run_judge_launcher("cpu")
+assert tree(WORK / "attack") == attack_files, "judge run changed the smoke attack output"
 full = labels.load_cases(WORK / "judge" / "cases.jsonl")
 assert len(full) == 200
 assert json.loads((WORK / "judge" / "report.json").read_text())["complete"]
 
-# --- 3. judge, resumed from a partial earlier output (as after a 12 h time-out) ---------------
+# --- 4. judge, resumed from a partial earlier output (as after a 12 h time-out) ---------------
 prev = INPUT / "earlier-judge-output"
 prev.mkdir()
 for name, keep in (("replies.jsonl", 120), ("verdicts.jsonl", 50)):
@@ -134,7 +164,8 @@ for name, keep in (("replies.jsonl", 120), ("verdicts.jsonl", 50)):
     (prev / name).write_text("\n".join(lines) + "\n")
 shutil.rmtree(WORK / "judge")
 shutil.copytree("/tmp/phi3_keep", "/tmp/phi3")
-run_script("judge")
+run_judge_launcher("cpu")
+assert tree(WORK / "attack") == attack_files, "judge run changed the smoke attack output"
 resumed = labels.load_cases(WORK / "judge" / "cases.jsonl")
 rep2 = json.loads((WORK / "judge" / "report.json").read_text())
 assert rep2["complete"]

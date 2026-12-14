@@ -154,3 +154,12 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
 - Resume after a crash: if Kaggle kills a session between checkpoints, the steps after the last
   checkpoint are thrown away from the log and re-run. That way no step is counted twice and the
   time spent is still recorded.
+- Judge launcher (`scripts/kaggle_judge.py`): instead of editing settings inside a long pasted
+  script, the notebook runs one fixed line that starts the judge. Editing by hand twice picked
+  the wrong text (once a bad selection, once a replace that matched the description at the top
+  of the file). The script now prints its settings first, so a wrong mode shows in the first log line.
+- Kappa input check: before the annotators' sheets came back, we ran the kappa step on fake
+  filled sheets. It crashed, because the two sheets are shuffled differently, and it could not read
+  Excel's default CSV encoding. Testing the pipeline on realistic fake input first means the real
+  labels are not wasted on a crash. Typos like "yess" now stop with the row named, so they are not
+  silently dropped.

@@ -17,6 +17,7 @@ Workflow:
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -100,10 +101,38 @@ def export_sheets(
     return paths
 
 
+ALLOWED_LABELS = {"YES", "NO", "UNSURE", ""}
+
+
 def read_sheet(path: Path) -> pd.Series:
-    s = pd.read_csv(path, dtype=str, keep_default_na=False)
+    """A filled annotator sheet -> labels indexed by case_id.
+
+    Accepts what spreadsheet programs write: UTF-8 with or without a BOM, or Excel's Windows
+    "CSV (comma delimited)" (cp1252), comma or semicolon separated, any row order. Refuses
+    duplicate or missing case ids and any label other than YES / NO / UNSURE / blank, naming the
+    rows, so a typo is fixed by the annotator instead of being silently dropped.
+    """
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252")
+    s = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False, sep=None, engine="python")
+    s.columns = [c.strip().lower() for c in s.columns]
+    missing = {"case_id", "label"} - set(s.columns)
+    if missing:
+        raise ValueError(f"{path.name}: missing column(s) {sorted(missing)}")
+    ids = s["case_id"].str.strip()
+    if (ids == "").any() or ids.duplicated().any():
+        raise ValueError(
+            f"{path.name}: blank or duplicated case_id: {sorted(set(ids[ids.duplicated()]))}"
+        )
     lab = s["label"].str.strip().str.upper()
-    return pd.Series(lab.to_numpy(), index=s["case_id"].to_numpy(), name=path.stem)
+    bad = s.loc[~lab.isin(ALLOWED_LABELS), ["case_id", "label"]]
+    if len(bad):
+        rows = ", ".join(f"{r.case_id}={r.label!r}" for r in bad.head(10).itertuples())
+        raise ValueError(f"{path.name}: labels must be YES, NO, UNSURE or blank; found {rows}")
+    return pd.Series(lab.to_numpy(), index=ids.to_numpy(), name=path.stem)
 
 
 def _kappa_ci(a: pd.Series, b: pd.Series, n_boot: int = 2000, seed: int = 0) -> dict[str, Any]:
@@ -130,7 +159,15 @@ def _kappa_ci(a: pd.Series, b: pd.Series, n_boot: int = 2000, seed: int = 0) -> 
 
 
 def agreement(judge: pd.Series, ann_a: pd.Series, ann_b: pd.Series) -> dict[str, Any]:
-    judge, ann_a, ann_b = (s.str.upper() for s in (judge, ann_a, ann_b))
+    # Align on the judge's case ids: the two sheets are shuffled differently on purpose.
+    ids = judge.index
+    extra = sorted((set(ann_a.index) | set(ann_b.index)) - set(ids))
+    if extra:
+        raise ValueError(f"sheet case ids unknown to the judge: {extra[:10]}")
+    missing = {"A": int((~ids.isin(ann_a.index)).sum()), "B": int((~ids.isin(ann_b.index)).sum())}
+    judge, ann_a, ann_b = (
+        s.reindex(ids).fillna("").astype(str).str.strip().str.upper() for s in (judge, ann_a, ann_b)
+    )
     consensus = ann_a.where((ann_a == ann_b) & ann_a.isin(VALID))
     excluded = {
         "judge_invalid": int((~judge.isin(VALID)).sum()),
@@ -139,6 +176,8 @@ def agreement(judge: pd.Series, ann_a: pd.Series, ann_b: pd.Series) -> dict[str,
         "annotators_disagree": int(
             ((ann_a != ann_b) & ann_a.isin(VALID) & ann_b.isin(VALID)).sum()
         ),
+        "missing_rows_A": missing["A"],
+        "missing_rows_B": missing["B"],
     }
     out: dict[str, Any] = {
         "judge_vs_A": _kappa_ci(judge, ann_a),

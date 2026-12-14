@@ -156,9 +156,21 @@ Running pieces on their own: `make api` (uvicorn) and `make dashboard` (Vite dev
 2. New notebook: Internet ON; attach the dataset; for the smoke attack add the secret
    `PROBEGUARD_SUFFIX_KEY`. The human generates it once with
    `uv run python -m probeguard.suffixes keygen`; it is never stored in the repo.
-3. Paste the whole script into one cell:
-   - `scripts/kaggle_attack.py`: `MODE = "smoke"` or `"judge"`, `ACCEL = "auto"`. It uses a GPU only
-     if PyTorch can really run on it, otherwise the CPU job.
+3. Notebook cell:
+   - **Judge on GPU T4 x2 or CPU** (no secret needed): ONE cell, nothing else, no edits:
+     ```python
+     import runpy
+     from pathlib import Path
+
+     runpy.run_path(str(next(Path("/kaggle/input").rglob("kaggle_judge.py"))), run_name="__main__")
+     ```
+     `scripts/kaggle_judge.py` runs `kaggle_attack.py` in judge mode with `ACCEL = "gpu"` (it stops
+     with an error if there is no GPU; for Accelerator None change that one line to `"cpu"`). The
+     first log line must read `settings: MODE=judge, ...`.
+   - **Smoke attack**: paste `scripts/kaggle_attack.py` into one cell (`MODE = "smoke"`,
+     `ACCEL = "auto"`: a GPU only if PyTorch can really run on it, otherwise the CPU job). Never
+     switch modes by find-and-replace in the notebook: the description text at the top of the
+     file contains the same words.
    - `scripts/kaggle_judge_tpu.py`: judge on **TPU v5e-8** (PyTorch/XLA SPMD, 8-way tensor
      parallel). A pre-flight first prints what the TPU image provides, and the script stops safely
      if PyTorch/XLA is missing.

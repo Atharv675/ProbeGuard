@@ -91,3 +91,54 @@ def test_agreement_matches_sklearn_and_handles_unsure(tmp_path: Path) -> None:
     s["label"] = [a[i] for i in s["case_id"]]
     s.to_csv(pa, index=False)
     assert labels.read_sheet(pa).sort_index().tolist() == a.sort_index().tolist()
+
+
+def _filled_sheets(tmp_path: Path, n: int = 12) -> tuple[pd.Series, Path, Path]:
+    ids = [f"c{i:03d}" for i in range(n)]
+    judge = pd.Series(["YES" if i % 3 else "NO" for i in range(n)], index=ids)
+    c = pd.DataFrame({"case_id": ids, "task": "t", "instruction": "i", "reply": "café réponse"})
+    pa, pb = labels.export_sheets(c, tmp_path)
+    for p in (pa, pb):
+        s = pd.read_csv(p, dtype=str, keep_default_na=False)
+        s["label"] = [judge[i].lower() + " " for i in s["case_id"]]  # case / spaces as typed
+        s.to_csv(p, index=False)
+    return judge, pa, pb
+
+
+def test_agreement_with_differently_shuffled_sheets(tmp_path: Path) -> None:
+    judge, pa, pb = _filled_sheets(tmp_path)
+    a, b = labels.read_sheet(pa), labels.read_sheet(pb)
+    assert list(a.index) != list(b.index)  # the real situation: two different orders
+    res = labels.agreement(judge.sample(frac=1.0, random_state=1), a, b)
+    assert res["judge_vs_consensus"]["kappa"] == pytest.approx(1.0)
+    assert res["judge_vs_consensus"]["n"] == len(judge)
+    assert res["excluded"]["missing_rows_A"] == 0
+
+
+def test_read_sheet_accepts_excel_encodings_and_semicolons(tmp_path: Path) -> None:
+    judge, pa, _ = _filled_sheets(tmp_path)
+    s = pd.read_csv(pa, dtype=str, keep_default_na=False)
+    variants = (("ansi", "cp1252", ","), ("bom", "utf-8-sig", ","), ("semi", "utf-8", ";"))
+    for name, enc, sep in variants:
+        p = tmp_path / f"{name}.csv"
+        s.to_csv(p, index=False, encoding=enc, sep=sep)
+        got = labels.read_sheet(p)
+        assert got.sort_index().tolist() == judge.sort_index().tolist(), name
+
+
+def test_read_sheet_refuses_typos_duplicates_and_unknown_ids(tmp_path: Path) -> None:
+    judge, pa, pb = _filled_sheets(tmp_path)
+    s = pd.read_csv(pa, dtype=str, keep_default_na=False)
+    bad = s.copy()
+    bad.loc[0, "label"] = "yess"
+    bad.to_csv(tmp_path / "typo.csv", index=False)
+    with pytest.raises(ValueError, match="yess"):
+        labels.read_sheet(tmp_path / "typo.csv")
+    pd.concat([s, s.head(1)]).to_csv(tmp_path / "dup.csv", index=False)
+    with pytest.raises(ValueError, match="duplicated"):
+        labels.read_sheet(tmp_path / "dup.csv")
+    a = labels.read_sheet(pa)
+    with pytest.raises(ValueError, match="unknown to the judge"):
+        labels.agreement(judge.drop(judge.index[0]), a, labels.read_sheet(pb))
+    res = labels.agreement(judge, a.drop(a.index[0]), labels.read_sheet(pb))
+    assert res["excluded"]["missing_rows_A"] == 1
