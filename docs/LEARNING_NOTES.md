@@ -201,3 +201,17 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
 - Adversarial training (Phase 6) may only attack training documents. Otherwise test data would
   leak into the defense through its training set.
 
+
+### Phase 5: measuring an attack on documents it never saw (2026-12-15)
+- A universal suffix is optimised on 8 TRAIN documents, but it is scored on 200 fixed TEST
+  documents whose templates never appear in training. Scoring on the optimised documents would
+  overstate how well the suffix generalises, just like testing a classifier on its training set.
+- Every 25 steps the current best suffix is tried on those 200 documents. That gives an
+  "attack success vs. GPU time" curve, which is how H3 compares standard and matched probes
+  (GPU-seconds until 50% of documents are broken).
+- Each test row also records the scores of 24 probes the attack did NOT target (other seeds,
+  the other probe type). So "does a suffix built against standard probes also fool matched
+  probes?" is answered from the same run, without spending extra GPU time.
+- Before any attack, a no-suffix baseline measures how often the plain injection already works
+  and is already caught. Without it, a high attack success rate could just mean the model obeys
+  injections anyway.

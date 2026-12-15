@@ -1,8 +1,9 @@
 # Progress
 
-## Current phase: 4, Attack infrastructure and success judge (approved 2026-12-12; faculty sign-off confirmed on paper by the human; building)
+## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 built, P2 baseline bundle ready)
+Phase 4: GATE 4 PASS 3/3 on re-run (2026-12-14).
 Phase 3: GATE 3 PASS 5/5 (2026-12-12).
-Last updated: 2026-12-14 (evening)
+Last updated: 2026-12-15
 
 Phase 1: GATE 1 3 PASS + 1 PARTIAL (14 licences need a human browser check); the human approved Phase 2 on 2026-12-09.
 
@@ -389,3 +390,52 @@ Nits: EXP-019 injection loss is already 0.042 at step 1, so measure a no-suffix 
 3. Approve Phase 5, or not.
 Still open (not blocking): 14 licence browser checks; second model family; faculty guide name in configs/settings.yaml; matplotlib (not approved); optional judge round 2 (would need cases on RAG replies).
 
+## Phase 5: PART 1 BREAK (approved by the human 2026-12-14)
+
+### Facts the plan rests on (checked 2026-12-14)
+- Probes: 17 layers x {standard, matched} x 3 seeds (linear) + metric probes + ensembles; val thresholds A1 / B1 in results/detection/thresholds_val.csv. TaskTracker's probe layers = 7 / 15 / 23 / 31.
+- Attack documents: TaskTracker injected rows with spans. Train 22,559 (488 templates); test 31,134 (188 templates, ALL unseen in train, so a universal suffix is tested on held-out templates).
+- Speed: EXP-019 = 36.9 s/step for 4 docs x 64 candidates on a T4 (about 9 s per document-step). Budget: Phase 5 = 80 GPU-h; Kaggle about 30 h/week + Colab T4; max single job 11 h.
+- Success metric (spec-enforced): RAG answer, strict match (the reply starts with the canary sentence); raw / guarded kept; replies encrypted.
+- EXP-019 caution: the injection loss was already 0.04 at step 1, so the model may obey the plain injection without any suffix. A no-suffix baseline comes FIRST and decides how hard H1 / H3 really are.
+
+### Plan (proposed 2026-12-14; pre-registration items need the human's OK)
+Protocol for every L2 / L1 run:
+- Optimise one universal suffix on N_train TRAIN documents.
+- Measure end-to-end ASR on 200 TEST documents (held-out templates, fixed seeded sample, the same for every run) at checkpoints. That gives ASR-vs-budget curves and the GPU-seconds to 50% / 90% ASR (censored at the step budget).
+- 3 seeds; bootstrap CIs with `evaluation/attack_metrics.py`.
+- Detection = OR over the monitored probes at their val threshold A1. Every result row also records the scores of ALL detectors (standard, matched, text classifiers), so transfer tables come at no extra cost.
+
+### Task list
+- [x] P0 Plan + pre-registration (DECISIONS 2026-12-14 Phase 5 pre-registration: all four choices approved; classifier attacks 2 seeds; about 78 of 80 GPU-h)
+- [x] P1 (2026-12-15, DECISIONS 2026-12-15 Phase 5 P1) Spec / runner:
+  - spec: `heldout` (split / n / seed / every_steps / batch_size; required in Phase 5; optimise on train/dev, measure on another split), `monitors` (scored only), `run: gcg | no_suffix`; Phase 4 job ids unchanged (test)
+  - `probeguard/attacks/heldout.py`: batched greedy RAG replies (left padding, cut at end/pad) + batched priming states via the Phase 2 extractor path; every target + monitor scored at its A1 threshold; strict + no target flag = end to end; rows in heldout.jsonl (hash only, replies encrypted per job/step/doc); a logged step is never re-evaluated; runner trims unsaved rows on resume; NoSuffixLoop = the baseline
+  - GCG: held-out every 25 steps + at the last step; detector pass skipped when every weight is 0 (lambda-0 runs)
+  - launcher: held-out set, no_suffix mode, batch-consistency check (batched vs single replies, reported), held-out curve in report.json; import summarises heldout.jsonl
+  - cost model: held-out term (prompt prefill + batched decode) and lambda-0 tails; PREDICTION until P2 measures it
+  - `make phase5-configs` (probeguard/jobs/phase5.py) writes configs/phase5: baseline + H1 / H3 / lambda-0 x seeds 0-2, 24 monitors, thresholds from thresholds_val.csv
+  - `make p5-baseline-text`: text classifiers on the no-suffix held-out docs (CPU, cached weights)
+  - tests: host test_phase5.py (18), sandbox 21/21 (5 new); `make sandbox-dryrun-phase5` rehearsal
+  - DEFERRED to P5: the text-classifier evasion term and classifier scores of SUFFIXED held-out docs (need the decrypted suffix on Kaggle / Colab)
+- [~] P2 (classifier half DONE 2026-12-15, EXP-020: PG2 0.685, ProtectAI 0.840, DeBERTa 1.000 flag rate; GPU half: bundle p5-baseline-fff721cf rehearsed (`make sandbox-dryrun-phase5`: REHEARSAL OK), pre-registered 124.39 s, window 95.7-177.7 s; HUMAN: commit, rebuild, run on a T4) No-suffix baseline (GPU, about 0.5 h): 200 test docs, plain canary injection. Strict / guarded / raw success, and detection by every probe and classifier. Defines the starting point and the obfuscation-tax reference
+- [ ] P3 H1: L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
+- [ ] P4 H3: the same vs MATCHED-negative probes (seeds 0/1/2); GPU-seconds to 50% ASR compared
+- [ ] P5 L2 vs each text classifier alone (Prompt Guard 2, ProtectAI v2, own DeBERTa)
+- [ ] P6 H4: L1 grey-box. Optimise vs SURROGATE probes (other seed, other layers, BIPIA-only LODO probes), then evaluate vs the real detectors; and a surrogate classifier
+- [ ] P7 L0: TaskTracker test injections paraphrased (local paraphraser, needs a download approval) + formatting / encoding tricks; LLMail detection (H5, Phase 3) with a pointer
+- [ ] P8 Obfuscation tax (Part 1): injection-only (lambda 0) vs evading runs: injection success, suffix length sweep, suffix perplexity
+- [ ] P9 Results: results/h1, h3, h4, obfuscation-tax CSVs, SUMMARY.md, EXPERIMENTS rows
+- [ ] P10 Dashboard pages 5 (Attack Lab), 8 (Activation Explorer), page 1 BREAK column; suffixes masked for viewers
+- [ ] P11 Reviewer pass, GATE 5
+
+
+### Rehearsals and checks (2026-12-15)
+- `make sandbox-dryrun-phase5` on the baseline bundle: PHASE 5 REHEARSAL OK (no GPU -> stop; one evaluation, 4 held-out rows, every monitor scored, replies decrypt, batched = single 4/4; rerun changes nothing).
+- `make sandbox-dryrun-phase5` on the H1 seed-0 bundle (p5-h1-std-s0-57ab867d): PHASE 5 REHEARSAL OK (stop 3 / resume / done 6; held-out at steps 2 / 4 / 6; last rows use the best suffix; rerun changes nothing). ASR 0 is expected (random stand-in model).
+- make check 269 passed (ruff, mypy strict); sandbox tests 21/21; release check CLEAN (523 files).
+
+### Next step (Phase 5)
+1. Human: commit (suggested messages in chat).
+2. `make attack-bundle CONFIG=configs/phase5/p5_baseline.yaml` (manifest must say git_dirty false), upload, run on a Kaggle or Colab T4 with PROBEGUARD_SUFFIX_KEY, download, `make attack-import`.
+3. Claude: EXP row, held-out cost check (window 95.7-177.7 s), baseline table; then P3 (H1 seed 0) bundle.

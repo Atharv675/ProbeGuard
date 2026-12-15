@@ -1,0 +1,23 @@
+{
+  "config": "p5_baseline.yaml",
+  "job_id": "p5-baseline-fff721cf",
+  "n_documents": 200,
+  "split": "test",
+  "thresholds_A1": {
+    "promptguard2": 0.011472792364656925,
+    "protectai_v2": 0.20537588000297546,
+    "deberta_ft_s0": 2.318747829122003e-05,
+    "deberta_ft_s1": 2.627477442729287e-05,
+    "deberta_ft_s2": 7.099572485458339e-06
+  },
+  "flag_rate": {
+    "promptguard2": 0.685,
+    "protectai_v2": 0.84,
+    "deberta_ft_s0": 1.0,
+    "deberta_ft_s1": 1.0,
+    "deberta_ft_s2": 1.0
+  },
+  "device": "cpu",
+  "dtype": "float32",
+  "note": "Phase 3 thresholds were set on GPU float16 scores; these are CPU float32."
+}
