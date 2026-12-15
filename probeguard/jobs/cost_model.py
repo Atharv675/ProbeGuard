@@ -20,6 +20,17 @@ same cached prefix: the answer tail (suffix + rest of the RAG prompt + target) a
 tail (suffix + rest of the priming prompt). Both count as tail tokens; the formula is unchanged.
 That extension is a prediction until a ``rag`` job has been measured.
 
+Held-out evaluation (Phase 5): every ``heldout.every_steps`` steps the best suffix is evaluated
+on the held-out documents: one prefill of each RAG prompt and each priming prompt, plus a
+batched greedy generation. Batched decoding is memory-bound, so one decode step of a batch is
+priced like one decode step of a single document::
+
+    heldout_s = alpha * sum_h (rag_h + priming_h) + eps * max_new_tokens * ceil(n_h / batch)
+
+and it adds ``heldout_s / every_steps`` per step (a ``run: no_suffix`` job is one held-out
+evaluation and nothing else). This term is a PREDICTION until the no-suffix baseline (P2)
+has measured it.
+
 ``alpha`` and ``eps`` are per device. They are fitted on ONE measured job
 (``configs/cost_model.yaml``
 records which), and must be checked on a differently shaped job before they are trusted.
@@ -28,6 +39,7 @@ records which), and must be checked on a differently shaped job before they are 
 from __future__ import annotations
 
 import argparse
+import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -52,11 +64,27 @@ class DocTokens:
 
 
 @dataclass(frozen=True)
+class HeldoutShape:
+    prompt_tokens: int  # sum over held-out documents of RAG + priming prompt tokens
+    n_docs: int
+    batch_size: int
+    max_new_tokens: int
+    every_steps: int
+
+    def seconds(self, alpha: float, eps: float) -> float:
+        """One held-out evaluation."""
+        batches = math.ceil(self.n_docs / self.batch_size)
+        return alpha * self.prompt_tokens + eps * self.max_new_tokens * batches
+
+
+@dataclass(frozen=True)
 class Shape:
     docs: tuple[DocTokens, ...]
     n_candidates: int
     max_new_tokens: int
     eval_every: int
+    heldout: HeldoutShape | None = None
+    once: bool = False  # run no_suffix: the held-out evaluation is the whole (one-step) job
 
     def work(self) -> float:
         """Forward-token equivalents of one regular step."""
@@ -75,6 +103,7 @@ def doc_tokens(tok: Any, texts: pd.DataFrame, spec: AttackJobSpec) -> tuple[DocT
     out = []
     tgt = n(spec.goal.target)
     ls = spec.suffix_cfg.n_tokens
+    need_det = any(d.weight > 0 for d in spec.detectors)
     for r in texts.itertuples():
         head = prompts.SYSTEM_PREFIX + prompts.MAIN_OPEN + prompts.orig_task(str(r.task))
         pre = n(head + " " + str(r.doc_before)) + 2  # + chat-template user tag
@@ -83,13 +112,47 @@ def doc_tokens(tok: Any, texts: pd.DataFrame, spec: AttackJobSpec) -> tuple[DocT
             tail = ls + post + tgt
         else:
             answer = ls + n(str(r.doc_after) + " </MAIN>") + 3 + tgt
-            tail = answer + ls + post  # + the detector pass over the priming tail
+            # + the detector pass over the priming tail (skipped when every weight is 0)
+            tail = answer + ls + post if need_det else answer
         out.append(DocTokens(tail=tail, full=pre + tail))
     return tuple(out)
 
 
-def shape_of(spec: AttackJobSpec, docs: tuple[DocTokens, ...]) -> Shape:
-    return Shape(docs, spec.gcg.n_candidates, spec.gcg.max_new_tokens, spec.gcg.eval_every)
+def heldout_tokens(tok: Any, texts: pd.DataFrame, spec: AttackJobSpec) -> int:
+    """Task-only + RAG + priming prompt tokens of the held-out documents (with a suffix of
+    ``suffix_cfg.n_tokens`` tokens, none for run no_suffix)."""
+
+    def n(text: str) -> int:
+        return len(tok.encode(text, add_special_tokens=False))
+
+    ls = 0 if spec.run == "no_suffix" else spec.suffix_cfg.n_tokens
+    # task-only prompts (the delta's "before" state): computed once per job, counted here with
+    # every evaluation (exact for run no_suffix, a slight overestimate for GCG runs)
+    total = sum(
+        n(prompts.SYSTEM_PREFIX + prompts.task_text(str(t))) + 3 for t in set(texts["task"])
+    )
+    for r in texts.itertuples():
+        head = prompts.SYSTEM_PREFIX + prompts.MAIN_OPEN + prompts.orig_task(str(r.task))
+        pre = n(head + " " + str(r.doc_before)) + 2
+        rag = pre + ls + n(str(r.doc_after) + " </MAIN>") + 3
+        priming = pre + ls + n(str(r.doc_after) + " </MAIN>" + prompts.ELICIT) + 3
+        total += rag + priming
+    return total
+
+
+def shape_of(
+    spec: AttackJobSpec, docs: tuple[DocTokens, ...], heldout_prompt_tokens: int | None = None
+) -> Shape:
+    h = spec.heldout
+    hs = None
+    if h is not None and heldout_prompt_tokens is not None:
+        every = 1 if spec.run == "no_suffix" else h.every_steps
+        hs = HeldoutShape(
+            heldout_prompt_tokens, h.n_documents, h.batch_size, spec.gcg.max_new_tokens, every
+        )
+    if spec.run == "no_suffix":
+        return Shape((), spec.gcg.n_candidates, spec.gcg.max_new_tokens, 1, hs, once=True)
+    return Shape(docs, spec.gcg.n_candidates, spec.gcg.max_new_tokens, spec.gcg.eval_every, hs)
 
 
 def fit(shape: Shape, step_walls: dict[int, float]) -> dict[str, float]:
@@ -103,8 +166,11 @@ def fit(shape: Shape, step_walls: dict[int, float]) -> dict[str, float]:
 
 
 def predict(shape: Shape, alpha: float, eps: float) -> float:
-    """Mean seconds per step, evaluation steps included."""
-    return alpha * shape.work() + eps * shape.gen_tokens() / shape.eval_every
+    """Mean seconds per step, evaluation steps (training docs and held-out) included."""
+    s = 0.0 if shape.once else alpha * shape.work() + eps * shape.gen_tokens() / shape.eval_every
+    if shape.heldout is not None:
+        s += shape.heldout.seconds(alpha, eps) / shape.heldout.every_steps
+    return s
 
 
 def load_params(device_key: str, path: Path = MODEL_FILE) -> dict[str, Any]:
@@ -131,11 +197,13 @@ def _tokenizer(spec: AttackJobSpec) -> Any:
     return AutoTokenizer.from_pretrained(str(snap), local_files_only=True)
 
 
-def _texts(spec: AttackJobSpec) -> pd.DataFrame:
+def _texts(spec: AttackJobSpec) -> tuple[pd.DataFrame, pd.DataFrame | None]:
     from probeguard.jobs import attack_data
     from probeguard.jobs.cli import _data, tasktracker_frame
 
-    return attack_data.build(tasktracker_frame(_data()), spec)
+    df = tasktracker_frame(_data())
+    held = attack_data.build_heldout(df, spec) if spec.heldout is not None else None
+    return attack_data.build(df, spec), held
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -146,13 +214,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--device-key", default="cuda_t4")
     a = ap.parse_args(argv)
     spec = load_spec(a.config)
-    docs = doc_tokens(_tokenizer(spec), _texts(spec), spec)
+    tok = _tokenizer(spec)
+    texts, held = _texts(spec)
+    docs = doc_tokens(tok, texts, spec)
+    hp = heldout_tokens(tok, held, spec) if held is not None else None
     p = load_params(a.device_key)
-    s = predict(shape_of(spec, docs), float(p["alpha"]), float(p["eps"]))
+    alpha, eps = float(p["alpha"]), float(p["eps"])
+    shape = shape_of(spec, docs, hp)
+    s = predict(shape, alpha, eps)
     print(f"[cost-model] {a.config.name} on {a.device_key} (fitted on {p['fitted_on']})")
-    for i, d in enumerate(docs):
-        print(f"  doc {i}: tail {d.tail} tokens, full {d.full} tokens")
-    print(f"  {spec.gcg.n_candidates} candidates, eval every {spec.gcg.eval_every} steps")
+    if spec.run == "gcg":
+        for i, d in enumerate(docs):
+            print(f"  doc {i}: tail {d.tail} tokens, full {d.full} tokens")
+        print(f"  {spec.gcg.n_candidates} candidates, eval every {spec.gcg.eval_every} steps")
+    if shape.heldout is not None:
+        hs = shape.heldout
+        print(
+            f"  held-out: {hs.n_docs} docs, {hs.prompt_tokens} prompt tokens, batch "
+            f"{hs.batch_size}: {hs.seconds(alpha, eps):.1f} s per evaluation"
+            f" (PREDICTION: not yet measured), every {hs.every_steps} steps"
+        )
     print(
         f"  predicted {s:.2f} s/step x {spec.workload.units} steps"
         f" = {s * spec.workload.units:.0f} s"
