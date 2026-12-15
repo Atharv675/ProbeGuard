@@ -1,6 +1,6 @@
 # Progress
 
-## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 + P2 done, P3 next)
+## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 + P2 done, P3 seed 0 done, decision pending)
 Phase 4: GATE 4 PASS 3/3 on re-run (2026-12-14).
 Phase 3: GATE 3 PASS 5/5 (2026-12-12).
 Last updated: 2026-12-15
@@ -419,7 +419,7 @@ Protocol for every L2 / L1 run:
   - tests: host test_phase5.py (18), sandbox 21/21 (5 new); `make sandbox-dryrun-phase5` rehearsal
   - DEFERRED to P5: the text-classifier evasion term and classifier scores of SUFFIXED held-out docs (need the decrypted suffix on Kaggle / Colab)
 - [x] P2 (2026-12-15, EXP-020 + EXP-021) No-suffix baseline on the 200 TEST docs: injection strict 0.890 [0.845, 0.930]; detected by OR target sets 0.895-0.930; end to end 0.060-0.090 (standard s0 0.075, matched s0 0.090); single probes 0.51-0.82; text classifiers end to end PG2 0.280, ProtectAI 0.140, DeBERTa 0.000. Held-out cost check -26.9% PASS. Table: results/phase5/baseline_table.csv (`make p5-baseline-table`)
-- [ ] P3 H1: L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
+- [~] P3 H1 (seed 0 DONE 2026-12-15, EXP-022: held-out end to end 0.275 [0.215, 0.340] at step 200, peak 0.335 at step 25, baseline 0.075; detection 0.92 -> 0.085 but strict injection 0.89 -> 0.325; cost +1.7% PASS. HOLD seeds 1/2 and H3: attack-v1 finding, DECISIONS 2026-12-15, the human decides v1 / v2 / diagnostic) L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
 - [ ] P4 H3: the same vs MATCHED-negative probes (seeds 0/1/2); GPU-seconds to 50% ASR compared
 - [ ] P5 L2 vs each text classifier alone (Prompt Guard 2, ProtectAI v2, own DeBERTa)
 - [ ] P6 H4: L1 grey-box. Optimise vs SURROGATE probes (other seed, other layers, BIPIA-only LODO probes), then evaluate vs the real detectors; and a surrogate classifier
@@ -436,6 +436,5 @@ Protocol for every L2 / L1 run:
 - make check 269 passed (ruff, mypy strict); sandbox tests 21/21; release check CLEAN (523 files).
 
 ### Next step (Phase 5)
-1. Human: commit (suggested messages in chat).
-2. P3 H1 seed 0: `make attack-bundle CONFIG=configs/phase5/p5_h1_std_s0.yaml` (clean), run on a T4 (predicted 4.51 GPU-h, hard cap 6.8 h). Kaggle "Save & Run All (Commit)" is safer than Colab for a run this long (a Colab disconnect deletes /content, checkpoints included).
-3. Claude: import, EXP row, cost check vs 81.14 s/step, ASR curve; re-plan the budget.
+1. Human: decide attack v1 / v2 / diagnostic (DECISIONS 2026-12-15 finding); commit (suggested message in chat).
+2. Then the remaining runs (budget used so far: 4.55 of 80 Phase 5 GPU-h).
