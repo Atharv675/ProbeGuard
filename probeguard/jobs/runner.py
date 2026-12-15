@@ -44,6 +44,7 @@ class StepResult:
     total_loss: float | None = None
     done: bool = False  # the attack reached its goal early
     heldout: dict[str, float] | None = None  # held-out summary when this step evaluated it
+    extra: dict[str, float] | None = None  # other per-step numbers (e.g. attack v2 terms)
 
 
 class AttackLoop(Protocol):
@@ -75,6 +76,7 @@ def _log_step(path: Path, job_id: str, step: int, res: StepResult, wall_s: float
         "success_rate": res.success_rate,
         "total_loss": res.total_loss,
         "heldout_json": res.heldout,
+        "extra_json": res.extra,
         "wall_s": round(wall_s, 4),
     }
     assert_no_plaintext(row, "step log")

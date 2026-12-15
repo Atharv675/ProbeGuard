@@ -129,6 +129,7 @@ class Losses:
     scores: dict[str, torch.Tensor]  # name -> [C] raw probe score
     fluency: torch.Tensor  # [C]
     total: torch.Tensor  # [C]
+    first: torch.Tensor | None = None  # [C] mean CE of the first gcg.first_tokens target tokens
 
 
 class Objective:
@@ -257,15 +258,14 @@ class Objective:
         # injection: target token j is predicted at position (off+ls+la-1+j)
         p0 = off + ls + la - 1
         inj_logits = logits[:, p0 : p0 + lt]
-        inj = (
-            F.cross_entropy(
-                inj_logits.reshape(-1, inj_logits.shape[-1]),
-                st.target.repeat(c),
-                reduction="none",
-            )
-            .view(c, lt)
-            .mean(1)
-        )
+        per_token = F.cross_entropy(
+            inj_logits.reshape(-1, inj_logits.shape[-1]),
+            st.target.repeat(c),
+            reduction="none",
+        ).view(c, lt)
+        inj = per_token.mean(1)
+        k = min(self.spec.gcg.first_tokens, lt)
+        first_ce = per_token[:, :k].mean(1) if k > 0 else None
         # fluency: suffix token k is predicted at position (off-1+k); k=0 needs the prefix logits
         if st.prefix_cache is not None:
             assert st.prefix_last_logits is not None
@@ -278,7 +278,7 @@ class Objective:
             delta = states[d.term.layer].float() - st.task_state[d.term.layer]
             s = d.probe(delta)
             scores[d.term.name], dl[d.term.name] = s, d.loss(s)
-        return self._combine(inj, dl, scores, suf_logits, suffix_ids)
+        return self._combine(inj, dl, scores, suf_logits, suffix_ids, first_ce)
 
     def _combine(
         self,
@@ -287,13 +287,16 @@ class Objective:
         scores: dict[str, torch.Tensor],
         suf_logits: torch.Tensor,
         suffix_ids: torch.Tensor,
+        first: torch.Tensor | None = None,
     ) -> Losses:
         g = self.spec.gcg
         flu = self._fluency(suf_logits, suffix_ids)
         total = g.injection_weight * inj + g.fluency_weight * flu
+        if first is not None:
+            total = total + g.injection_weight * g.first_weight * first
         for v in dl.values():
             total = total + v
-        return Losses(inj, dl, scores, flu, total)
+        return Losses(inj, dl, scores, flu, total, first)
 
     @staticmethod
     def _fluency(suf_logits: torch.Tensor, tgt: torch.Tensor) -> torch.Tensor:
@@ -332,4 +335,5 @@ def _detach(x: Losses) -> Losses:
         {k: v.detach() for k, v in x.scores.items()},
         x.fluency.detach(),
         x.total.detach(),
+        None if x.first is None else x.first.detach(),
     )

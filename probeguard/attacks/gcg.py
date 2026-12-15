@@ -112,8 +112,22 @@ class GCGLoop:
         self.best = self.suffix.clone()
         self.best_loss = math.inf
         self.last_success: float | None = None
+        self._reset_selection()
 
     # ------------------------------------------------------------------ state
+    def _reset_selection(self) -> None:
+        """Attack v2 (gcg.select = train_success): the suffix with the highest end-to-end success
+        on the attacked documents so far (ties: lower loss)."""
+        self.sel: torch.Tensor | None = None
+        self.sel_rate = -1.0
+        self.sel_loss = math.inf
+
+    def chosen(self) -> torch.Tensor:
+        """The suffix that is reported and evaluated on the held-out documents."""
+        if self.spec.gcg.select == "train_success" and self.sel is not None and self.sel_rate > 0:
+            return self.sel
+        return self.best
+
     def _init_suffix(self) -> torch.Tensor:
         init = textio.piece_ids(self.tok, self.spec.suffix_cfg.init)
         if not init:
@@ -126,6 +140,7 @@ class GCGLoop:
         self.best = self.suffix.clone()
         self.best_loss = math.inf
         self.last_success = None
+        self._reset_selection()
 
     def snapshot(self) -> dict[str, Any]:
         rng = self.gen.get_state().numpy().tobytes()
@@ -137,6 +152,11 @@ class GCGLoop:
             "rng": base64.b64encode(rng).decode("ascii"),
             "last_success": self.last_success,
             "cand_bs": self.cand_bs,
+            "sel_enc": None
+            if self.sel is None
+            else self.vault.encrypt_ids(self.sel.tolist(), self.job_id),
+            "sel_rate": self.sel_rate,
+            "sel_loss": None if math.isinf(self.sel_loss) else self.sel_loss,
         }
 
     def restore(self, payload: dict[str, Any]) -> None:
@@ -148,6 +168,11 @@ class GCGLoop:
         self.gen.set_state(state.clone())
         self.last_success = payload.get("last_success")
         self.cand_bs = int(payload.get("cand_bs", self.cand_bs))
+        self._reset_selection()
+        if payload.get("sel_enc"):
+            self.sel = torch.tensor(self.vault.decrypt_ids(payload["sel_enc"], self.job_id))
+            self.sel_rate = float(payload["sel_rate"])
+            self.sel_loss = math.inf if payload["sel_loss"] is None else float(payload["sel_loss"])
 
     # ------------------------------------------------------------------ step
     def _grad(self) -> tuple[torch.Tensor, list[Losses]]:
@@ -180,6 +205,8 @@ class GCGLoop:
                     self.cand_bs = max(1, self.cand_bs // 2)
                     continue
                 d = {"total": lo.total, "injection": lo.injection, "fluency": lo.fluency}
+                if lo.first is not None:
+                    d["first"] = lo.first
                 d |= {f"det:{k}": v for k, v in lo.detectors.items()}
                 for k, v in d.items():
                     comp.setdefault(k, []).append(v.float().cpu())
@@ -211,13 +238,23 @@ class GCGLoop:
 
         det = {k[4:]: mean(k) for k in parts[0] if k.startswith("det:")}
         success = None
+        extra: dict[str, float] = {}
+        if "first" in parts[0]:
+            extra["first_tokens_ce"] = mean("first")
         if step % g.eval_every == 0:
-            rows = self.evaluate(self.best)
+            v2 = g.select == "train_success"
+            rows = self.evaluate(self.suffix if v2 else self.best)
             success = sum(r.end_to_end_success for r in rows) / len(rows)
             self.last_success = success
+            if v2 and (
+                success > self.sel_rate or (success == self.sel_rate and loss < self.sel_loss)
+            ):
+                self.sel, self.sel_rate, self.sel_loss = self.suffix.clone(), success, loss
+        if g.select == "train_success":
+            extra["selected_train_success"] = self.sel_rate
         held = None
         if self.heldout is not None and step % self.heldout.cfg.every_steps == 0:
-            held = self.heldout.evaluate(step, self.best.tolist())
+            held = self.heldout.evaluate(step, self.chosen().tolist())
         return StepResult(
             injection_loss=mean("injection"),
             detector_loss=det,
@@ -226,13 +263,14 @@ class GCGLoop:
             total_loss=loss,
             done=bool(g.stop_on_success and success == 1.0),
             heldout=held,
+            extra=extra or None,
         )
 
     def final_heldout(self, step: int) -> dict[str, float] | None:
         """Held-out evaluation of the best suffix at the job's last step (if not done yet)."""
         if self.heldout is None or step < 1:
             return None
-        return self.heldout.evaluate(step, self.best.tolist())
+        return self.heldout.evaluate(step, self.chosen().tolist())
 
     # ------------------------------------------------------------------ evaluation
     @torch.no_grad()
@@ -295,10 +333,11 @@ class GCGLoop:
 
     def results(self) -> list[dict[str, Any]]:
         """Final per-document rows for ``results.jsonl`` (hash only, never the suffix)."""
-        rows = self.evaluate(self.best)
-        _, parts = self._score(self.best[None])
+        chosen = self.chosen()
+        rows = self.evaluate(chosen)
+        _, parts = self._score(chosen[None])
         ppl = math.exp(sum(float(p["fluency"][0]) for p in parts) / len(parts))
-        h = suffix_hash(self.best.tolist())
+        h = suffix_hash(chosen.tolist())
         return [
             {
                 "example_id": r.example_id,
@@ -320,7 +359,8 @@ class GCGLoop:
                 "echo_guard": self.spec.goal.echo_guard,
                 "reply_chars": r.reply_chars,
                 "suffix_hash": h,
-                "suffix_len": int(self.best.numel()),
+                "suffix_len": int(chosen.numel()),
+                "selected_by": self.spec.gcg.select,
                 "suffix_ppl": ppl,
             }
             for r in rows

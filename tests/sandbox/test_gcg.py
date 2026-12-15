@@ -19,7 +19,7 @@ from probeguard.jobs import runner
 from probeguard.jobs.attack_data import AttackText
 from probeguard.jobs.spec import AttackJobSpec
 from probeguard.jobs.state import JobStatus
-from probeguard.suffixes import KEY_ENV, SuffixVault, assert_no_plaintext, new_key
+from probeguard.suffixes import KEY_ENV, SuffixVault, assert_no_plaintext, new_key, suffix_hash
 
 pytestmark = pytest.mark.sandbox
 
@@ -445,3 +445,57 @@ def test_lambda0_skips_the_detector_pass(tiny: Any, tmp_path: Path) -> None:
     off.heldout.evaluate(2, off.suffix.tolist())
     for r in runner.read_jsonl(off.heldout.sink):
         assert r["targets"] == [off.spec.detectors[0].name]
+
+
+# --------------------------------------------------------------------------- attack v2
+def test_first_token_term_adds_weighted_ce_of_the_first_targets(tiny: Any, tmp_path: Path) -> None:
+    v1 = _loop(tiny, tmp_path, RAG)
+    v2 = _loop(tiny, tmp_path, RAG, first_tokens=2, first_weight=1.5)
+    sfx = torch.tensor([[6 + 66, 6 + 67, 6 + 68, 6 + 69, 6 + 70]])
+    a, b = v1.obj.candidate_losses(v1.docs[0], sfx), v2.obj.candidate_losses(v2.docs[0], sfx)
+    assert a.first is None
+    assert b.first is not None
+    assert torch.allclose(a.injection, b.injection, atol=1e-6)  # the logged CE is unchanged
+    assert torch.allclose(b.total - a.total, 1.5 * b.first, atol=1e-5)
+    t = v2.texts[0]
+    doc = t.document(textio.decode(v2.tok, sfx[0].tolist()))
+    ans = textio.real_prompt_ids(v2.tok, t.task, doc, "rag")
+    tgt = textio.piece_ids(v2.tok, v2.spec.goal.target)
+    with torch.no_grad():
+        logits = tiny(input_ids=torch.tensor([ans + tgt])).logits[0].float()
+    ce = torch.nn.functional.cross_entropy(
+        logits[len(ans) - 1 : len(ans) + 1], torch.tensor(tgt[:2])
+    )
+    assert float(b.first[0]) == pytest.approx(float(ce), abs=1e-4)
+    g, _ = v2.obj.token_grad(v2.docs[0], v2.suffix)
+    assert torch.isfinite(g).all()
+
+
+def test_train_success_selection_survives_resume(tiny: Any, tmp_path: Path) -> None:
+    lp = _loop(tiny, tmp_path, RAG, select="train_success", eval_every=1)
+    rates = iter([0.0, 0.5, 0.5, 0.0])
+    seen: list[list[int]] = []
+
+    def fake_eval(suffix: torch.Tensor) -> list[Any]:
+        seen.append(suffix.tolist())
+        r = next(rates)
+        return [type("R", (), {"end_to_end_success": i < 2 * r})() for i in range(2)]
+
+    lp.evaluate = fake_eval  # type: ignore[method-assign]
+    assert lp.chosen() is lp.best  # nothing succeeded yet: lowest loss
+    res = [lp.step(s) for s in range(1, 5)]
+    assert [r.success_rate for r in res] == [0.0, 0.5, 0.5, 0.0]
+    assert [r.extra["selected_train_success"] for r in res if r.extra] == [0.0, 0.5, 0.5, 0.5]
+    assert lp.sel is not None
+    assert lp.sel.tolist() in (seen[1], seen[2])  # the step-2 or (lower-loss) step-3 suffix
+    assert lp.chosen().tolist() == lp.sel.tolist()
+    snap = lp.snapshot()
+    assert_no_plaintext(snap, "snapshot")
+    lp2 = _loop(tiny, tmp_path, RAG, select="train_success", eval_every=1)
+    lp2.vault = lp.vault
+    lp2.restore(snap)
+    assert lp2.chosen().tolist() == lp.chosen().tolist()
+    assert lp2.sel_rate == 0.5
+    rows = lp2.results()
+    assert {r["selected_by"] for r in rows} == {"train_success"}
+    assert {r["suffix_hash"] for r in rows} == {suffix_hash(lp.sel.tolist())}

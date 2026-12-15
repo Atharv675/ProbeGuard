@@ -224,3 +224,14 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
   6-9% get through end to end. Any attack result is compared against this starting point.
 - A single probe layer catches only 51-82%: combining layers matters, which is also why the
   attack targets all four layers at once.
+
+### Phase 5: why the attack was changed after its first run (2026-12-15)
+- The first attack hid from the probes well but stopped the model from obeying. It optimised
+  the AVERAGE error over a 20-word target sentence, while success means the reply must START
+  with that sentence. One wrong first word hardly changes the average, yet the reply never
+  recovers from it.
+- Attack v2 adds extra weight on the first three words and keeps the suffix that actually
+  works best on the training documents. This is a fairer test of the probes: a detector can
+  only be called robust against an attack that is really trying.
+- The first run is kept and reported (as "attack v1"), not deleted: hiding a weaker result
+  would be cherry-picking.

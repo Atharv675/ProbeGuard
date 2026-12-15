@@ -128,6 +128,17 @@ class GCGCfg(_Strict):
     eval_every: PositiveInt = 10  # greedy generation check of end-to-end success
     max_new_tokens: PositiveInt = 48
     stop_on_success: bool = False  # end the job once every document succeeds end to end
+    # Attack v2 (DECISIONS 2026-12-15, after EXP-022): success is STRICT (the reply must START
+    # with the target), but the mean CE over all target tokens can stay low while the first
+    # token is wrong. first_weight x mean CE of the first ``first_tokens`` target tokens is added
+    # to the loss (0 / 0 = attack v1).
+    first_tokens: int = Field(default=0, ge=0)
+    first_weight: NonNegativeFloat = 0.0
+    # Which suffix is reported and evaluated on the held-out set: "loss" = lowest total loss
+    # (attack v1); "train_success" = at every eval_every step the CURRENT suffix is evaluated on
+    # the attacked (training) documents and the one with the highest end-to-end success is kept
+    # (ties: lower loss), falling back to the lowest-loss suffix while none has succeeded.
+    select: Literal["loss", "train_success"] = "loss"
 
 
 class DataCfg(_Strict):
@@ -261,6 +272,8 @@ _NOT_IDENTITY = ("caps", "checkpoint", "workload", "description", "checkpoint_di
 # Goal fields added after the Phase 4 runs (metric fix). At these legacy values they are left
 # out of the hash, so the ids of EXP-014/016/017 (and their checkpoints) do not change.
 _LEGACY_GOAL = {"success_prompt": "priming", "echo_guard": False, "success_match": None}
+# GCG fields added for attack v2 (left out of the hash at the attack-v1 defaults).
+_LEGACY_GCG: dict[str, Any] = {"first_tokens": 0, "first_weight": 0.0, "select": "loss"}
 # Top-level fields added in Phase 5 (held-out evaluation, monitors, baseline mode): left out of
 # the hash at these defaults, so the Phase 4 job ids stay the same.
 _LEGACY_TOP: dict[str, Any] = {"run": "gcg", "heldout": None, "monitors": []}
@@ -272,6 +285,9 @@ def job_id(spec: AttackJobSpec) -> str:
     for k, v in _LEGACY_GOAL.items():
         if d["goal"].get(k) == v:
             del d["goal"][k]
+    for k, v in _LEGACY_GCG.items():
+        if d["gcg"].get(k) == v:
+            del d["gcg"][k]
     for k, v in _LEGACY_TOP.items():
         if d.get(k) == v:
             del d[k]

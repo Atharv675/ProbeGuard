@@ -332,3 +332,25 @@ def test_baseline_table_sets_and_end_to_end() -> None:
     assert t[("detected", "OR_standard_s0")] == 0.25
     assert t[("end_to_end", "OR_standard_s0")] == 0.5  # docs 1, 2 (doc 0 caught, doc 3 failed)
     assert t[("end_to_end", "pg2")] == 0.5
+
+
+def test_attack_v2_settings_and_ids() -> None:
+    runs = _runs()
+    specs = {k: AttackJobSpec.model_validate(v) for k, v in runs.items()}
+    for k, s in specs.items():
+        g = s.gcg
+        if k == "p5_baseline":
+            assert (g.first_tokens, g.first_weight, g.select) == (0, 0.0, "loss")
+            assert job_id(s) == "p5-baseline-fff721cf"  # the run of EXP-021 keeps its id
+        else:
+            assert (g.first_tokens, g.first_weight, g.select, g.eval_every) == (
+                3, 1.0, "train_success", 5
+            )  # fmt: skip
+            assert s.description.startswith("Attack v2.")
+    v1 = _copy(runs["p5_h1_std_s0"])
+    for key in phase5.ATTACK_V2:
+        v1["gcg"][key] = {"eval_every": 25}.get(key, AttackJobSpec.model_fields["gcg"]
+                                                .default.model_dump()[key])  # fmt: skip
+    v1["description"] = v1["description"].removeprefix("Attack v2. ")
+    assert job_id(AttackJobSpec.model_validate(v1)) == "p5-h1-std-s0-57ab867d"  # EXP-022 (v1)
+    assert job_id(specs["p5_h1_std_s0"]) != "p5-h1-std-s0-57ab867d"

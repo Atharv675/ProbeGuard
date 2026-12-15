@@ -8,8 +8,8 @@
 # Held-out evaluation cost is a prediction until the baseline (P2) measures it.
 name: p5-h3-mat-s2
 phase: 5
-description: 'H3: L2 universal multi-probe GCG vs the MATCHED-negative linear probes at L7/15/23/31, probe
-  seed 2, GCG seed 2.'
+description: 'Attack v2. H3: L2 universal multi-probe GCG vs the MATCHED-negative linear probes at L7/15/23/31,
+  probe seed 2, GCG seed 2.'
 knowledge_level: L2
 algorithm: gcg
 model:
@@ -166,8 +166,11 @@ gcg:
   filter_retokenize: true
   allow_non_ascii: false
   use_prefix_cache: true
-  eval_every: 25
+  eval_every: 5
   max_new_tokens: 64
+  first_tokens: 3
+  first_weight: 1.0
+  select: train_success
 data:
   source: tasktracker
   split: train
@@ -179,12 +182,12 @@ n_gpus: 1
 workload:
   units: 200
   unit_name: gcg_step
-  gpu_seconds_per_unit: 81.14
+  gpu_seconds_per_unit: 83.97
   rate_source: model
 caps:
   max_steps: 200
-  max_gpu_seconds: 24360
-  max_wall_seconds: 24360
+  max_gpu_seconds: 25200
+  max_wall_seconds: 25200
 checkpoint:
   every_steps: 25
   keep: 3
