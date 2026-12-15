@@ -7,7 +7,7 @@ DIR ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
         up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
-        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck sandbox-dryrun-colab attack-cost attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck sandbox-dryrun-colab sandbox-dryrun-phase5 attack-cost phase5-configs p5-baseline-text attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
         reproduce figures
 
 help:
@@ -157,9 +157,23 @@ sandbox-dryrun-costcheck:
 sandbox-dryrun-colab:
 	uv run python scripts/sandbox_run.py dryrun-colab
 
+# Phase 5 bundle (baseline or GCG run with a held-out set): spec = config, no-GPU stop, scaled
+# CPU copy with held-out rows, rerun changes nothing (tests/sandbox/phase5_rehearsal.py)
+sandbox-dryrun-phase5:
+	uv run python scripts/sandbox_run.py dryrun-phase5
+
 # Predicted s/step of an attack config from the fitted cost model (configs/cost_model.yaml).
 attack-cost:
 	uv run python -X utf8 -m probeguard.jobs.cost_model $(CONFIG)
+
+# Phase 5 configs (configs/phase5/*.yaml) from the pre-registration, thresholds_val.csv and the
+# cost model (needs the data drive and the cached tokenizer; no GPU, no download)
+phase5-configs:
+	uv run python -X utf8 -m probeguard.jobs.phase5
+
+# P2: text-classifier scores of the no-suffix held-out documents (CPU, cached weights only)
+p5-baseline-text:
+	uv run python -X utf8 -m probeguard.evaluation.heldout_text configs/phase5/p5_baseline.yaml
 
 # Phase 4 Kaggle job runner (DECISIONS 2026-12-12). attack-bundle -> upload the zip as a PRIVATE
 # Kaggle dataset, run scripts/kaggle_attack.py there (MODE smoke / judge), download, then import.

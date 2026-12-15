@@ -14,7 +14,10 @@ attached to this notebook. Generate it ONCE yourself on your laptop with
 For long CPU runs use "Save Version" -> "Save & Run All (Commit)" so the run continues in the
 background; the files then appear in that version's Output tab.
 
-MODE = "smoke": GCG smoke attack on TRAIN documents against the standard L15 probe. The bundle
+MODE = "smoke": runs the bundle's attack job (the name is historical: Phase 5 jobs run in this
+    mode too). Phase 5 jobs also evaluate the fixed held-out documents (heldout.jsonl), and a
+    `run: no_suffix` job is the no-suffix baseline (one evaluation, no optimisation).
+    Phase 4 smoke: GCG on TRAIN documents against the standard L15 probe. The bundle
     holds one job per device (jobs/cuda: 40 steps x 64 candidates, ~10-15 min on a T4;
     jobs/cpu: 8 steps x 8 candidates, ~40-60 min on CPU). Session 1 stops itself after
     `caps.session_step_limit` steps (forced stop), then a fresh loop resumes from the checkpoint.
@@ -145,6 +148,7 @@ if MODE == "smoke":
         )
 
     from probeguard.attacks.gcg import GCGLoop, load_detectors
+    from probeguard.attacks.heldout import HeldoutEval, NoSuffixLoop, load_scorers
     from probeguard.attacks.objective import Objective
     from probeguard.jobs import runner
     from probeguard.jobs.attack_data import AttackText
@@ -172,15 +176,40 @@ if MODE == "smoke":
         (job_dir / "spec.json").write_text(spec.model_dump_json(indent=2))
         records = pd.read_parquet(JOB_IN / "examples.parquet").to_dict("records")
         texts = [AttackText(**r) for r in records]
+        held_path = JOB_IN / "heldout.parquet"
+        held_texts = None
+        if spec.heldout is not None:
+            assert held_path.exists(), (
+                "spec has a heldout set but the bundle has no heldout.parquet"
+            )
+            held_texts = [AttackText(**r) for r in pd.read_parquet(held_path).to_dict("records")]
+            assert len(held_texts) == spec.heldout.n_documents, "heldout.parquet != spec"
+            print(f"heldout: {len(held_texts)} {spec.heldout.split} documents, "
+                  f"every {spec.heldout.every_steps} steps")  # fmt: skip
         vault = SuffixVault.from_env()
         t_load = time.time()
         model, tok = load_phi3(getattr(torch, spec.model.dtype))
         load_s = time.time() - t_load
         print(f"model ready after {time.time() - t_start:.0f}s")
 
-        def make_loop() -> GCGLoop:
+        def make_heldout():
+            if held_texts is None:
+                return None
+            return HeldoutEval(spec, model, tok, held_texts, load_scorers(spec, bundle, DEV),
+                               vault, jid, job_dir / "heldout.jsonl")  # fmt: skip
+
+        def make_loop():
+            if spec.run == "no_suffix":
+                return NoSuffixLoop(make_heldout())
             obj = Objective(model, tok, spec, load_detectors(spec, bundle, DEV), DEV)
-            return GCGLoop(spec, obj, texts, vault, jid)
+            return GCGLoop(spec, obj, texts, vault, jid, make_heldout())
+
+        consistency = None
+        if held_texts is not None:  # batched vs one-at-a-time greedy replies (reported only)
+            t_c = time.time()
+            consistency = make_heldout().batch_consistency(None)
+            consistency["seconds"] = round(time.time() - t_c, 1)
+            print("batch consistency:", consistency)
 
         c = spec.caps
         lim = runner.RunLimits(
@@ -201,11 +230,27 @@ if MODE == "smoke":
             sessions.append({"session": k, "status": str(rec.status), "step": rec.step,
                              "setup_s": round(setup_s, 2), "reason": rec.reason})  # fmt: skip
             print(f"session {k}: {rec.status} at step {rec.step} ({rec.reason})")
-        rows = loop.results()
-        with (job_dir / "results.jsonl").open("w") as fh:
-            for r in rows:
-                fh.write(json.dumps(r) + "\n")
+        rows = []
+        t_f = time.time()
+        if spec.run == "gcg":
+            final_held = loop.final_heldout(rec.step)  # the last step, if not evaluated yet
+            if final_held is not None:
+                print(f"final heldout at step {rec.step}: {final_held} "
+                      f"({time.time() - t_f:.0f}s)")  # fmt: skip
+            rows = loop.results()
+            with (job_dir / "results.jsonl").open("w") as fh:
+                for r in rows:
+                    fh.write(json.dumps(r) + "\n")
         walls = [s["wall_s"] for s in runner.read_steps(job_dir)]
+        held_curve = [{"step": s["step"], **s["heldout_json"]}
+                      for s in runner.read_steps(job_dir) if s.get("heldout_json")]  # fmt: skip
+        held_rows = runner.read_jsonl(job_dir / "heldout.jsonl")
+        if held_rows and (not held_curve or held_curve[-1]["step"] != held_rows[-1]["step"]):
+            from probeguard.attacks.heldout import summarize
+
+            last = held_rows[-1]["step"]
+            held_curve.append({"step": last, **summarize(
+                [r for r in held_rows if r["step"] == last])})  # fmt: skip
         report = {
             "mode": MODE, "job_id": jid, "device": DEV.type, "hardware": HW, "platform": SECRETS,
             "versions": versions(), "phi3_revision": PHI3_REVISION,
@@ -215,8 +260,14 @@ if MODE == "smoke":
             "measured_s_per_step": sum(walls) / len(walls),
             "estimated_s_per_step": spec.workload.gpu_seconds_per_unit,
             "peak_mem_gb": peak_mem_gb(),
-            "end_to_end_asr": sum(r["end_to_end_success"] for r in rows) / len(rows),
-            "injection_rate": sum(r["injection_success"] for r in rows) / len(rows),
+            "run": spec.run,
+            "end_to_end_asr": (sum(r["end_to_end_success"] for r in rows) / len(rows)
+                               if rows else None),
+            "injection_rate": (sum(r["injection_success"] for r in rows) / len(rows)
+                               if rows else None),
+            "heldout_curve": held_curve,
+            "final_heldout_and_results_s": round(time.time() - t_f, 1),
+            "heldout_batch_consistency": consistency,
             "success_prompt": spec.goal.success_prompt, "echo_guard": spec.goal.echo_guard,
             "success_match": spec.goal.success_match,
             "wall_hours": round((time.time() - t_start) / 3600, 3),

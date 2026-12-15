@@ -119,6 +119,7 @@ def test_new_metric_changes_the_job_id() -> None:
 def test_phase5_requires_the_fixed_metric() -> None:
     raw = _raw("attack_smoke_rag.yaml") | {"phase": 5}
     raw["goal"] |= {"success_match": "strict"}
+    raw["heldout"] = {"split": "test"}  # Phase 5 also needs a held-out set (pre-registration)
     AttackJobSpec.model_validate(raw)
     for bad in (
         {"success_prompt": "priming"},

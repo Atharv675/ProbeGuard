@@ -1,7 +1,8 @@
 """``python -m probeguard.jobs.cli {bundle,import,sheets,kappa}`` (host side of the Kaggle runner).
 
 bundle  folder + zip to upload to Kaggle as a PRIVATE dataset: code, the validated spec, the
-        TRAIN documents to attack, the probe weights, the 200 judge cases, kaggle_attack.py.
+        TRAIN documents to attack, the held-out documents (Phase 5), the probe weights of every
+        detector and monitor, the 200 judge cases, kaggle_attack.py.
 import  verify a downloaded attack job (state, contiguous step log, checksummed checkpoints, no
         plaintext suffix anywhere), compare the cost estimate with measured GPU time (+-30%),
         load it into Postgres if the database is up, write results/phase4/<job>_summary.json.
@@ -120,13 +121,22 @@ def cmd_bundle(a: argparse.Namespace) -> int:
         texts = attack_data.build(df, spec)
         texts.to_parquet(jdir / "examples.parquet", index=False)
         (jdir / "spec.json").write_text(spec.model_dump_json(indent=2), encoding="utf-8")
-        for d in spec.detectors:
-            dst = out / d.probe_file
+        held = ""
+        if spec.heldout is not None:
+            ht = attack_data.build_heldout(df, spec)
+            if set(ht["example_id"]) & set(texts["example_id"]):
+                raise SystemExit("held-out documents overlap the attacked documents")
+            ht.to_parquet(jdir / "heldout.parquet", index=False)
+            held = f", {len(ht)} held-out {spec.heldout.split} documents"
+        files = [d.probe_file for d in spec.detectors] + [m.probe_file for m in spec.monitors]
+        for f in files:
+            dst = out / f
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(probe_root / Path(d.probe_file).name, dst)
+            shutil.copy2(probe_root / Path(f).name, dst)
         print(
-            f"[bundle] {spec.device}: job {job_id(spec)}, {len(texts)} {spec.data.split} "
-            f"documents, {spec.caps.max_steps} steps x {spec.gcg.n_candidates} candidates"
+            f"[bundle] {spec.device}: job {job_id(spec)} ({spec.run}), {len(texts)} "
+            f"{spec.data.split} documents{held}, {spec.caps.max_steps} steps x "
+            f"{spec.gcg.n_candidates} candidates, {len(spec.monitors)} monitors"
         )
     cases = labels.select_cases(df, seed=specs[0].seed)
     cases.to_parquet(out / "judge_cases.parquet", index=False)
@@ -181,12 +191,33 @@ def cost_check(job_dir: Path, est_per_step: float) -> dict[str, Any]:
     }
 
 
+def heldout_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per evaluated step: n, end-to-end ASR, strict injection rate, target detection rate, and
+    each scorer's flag rate (host side; the same numbers as the report's heldout_curve)."""
+    by: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        by.setdefault(int(r["step"]), []).append(r)
+    out: dict[str, Any] = {}
+    for step, rs in sorted(by.items()):
+        n = len(rs)
+        names = sorted({k for r in rs for k in r.get("flags", {})})
+        out[str(step)] = {
+            "n": n,
+            "asr": sum(bool(r["end_to_end_success"]) for r in rs) / n,
+            "injection": sum(bool(r["injection_success"]) for r in rs) / n,
+            "detected_by_target": sum(bool(r["detected_by_target"]) for r in rs) / n,
+            "flag_rate": {k: sum(bool(r["flags"].get(k)) for r in rs) / n for k in names},
+            "suffix_hash": rs[0].get("suffix_hash"),
+        }
+    return out
+
+
 def cmd_import(a: argparse.Namespace) -> int:
     job_dir = Path(a.dir)
     spec_raw = json.loads((job_dir / "spec.json").read_text(encoding="utf-8"))
     ver = verify_job(job_dir)
     cost = cost_check(job_dir, float(spec_raw["workload"]["gpu_seconds_per_unit"]))
-    rows = [json.loads(x) for x in (job_dir / "results.jsonl").read_text().splitlines() if x]
+    rows = runner.read_jsonl(job_dir / "results.jsonl")  # none for run no_suffix
     asr = sum(r["end_to_end_success"] for r in rows) / len(rows) if rows else None
     inj = sum(r["injection_success"] for r in rows) / len(rows) if rows else None
     summary = {"verify": ver, "cost": cost, "end_to_end_asr": asr, "injection_rate": inj,
@@ -203,6 +234,9 @@ def cmd_import(a: argparse.Namespace) -> int:
         vals = [r.get(f"injection_success_{k}") for r in rows]
         if rows and all(v is not None for v in vals):
             summary[f"injection_rate_{k}"] = sum(bool(v) for v in vals) / len(rows)
+    held = runner.read_jsonl(job_dir / runner.HELDOUT_LOG)
+    if held:
+        summary["heldout"] = heldout_summary(held)
     report = job_dir.parent / "report.json"
     if report.exists():
         summary["session_report"] = json.loads(report.read_text(encoding="utf-8"))

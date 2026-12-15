@@ -4,6 +4,9 @@
     python scripts/sandbox_run.py test [args]    # pytest -m sandbox inside the container
     python scripts/sandbox_run.py dryrun         # rehearse kaggle_attack.py (fake /kaggle)
     python scripts/sandbox_run.py dryrun-tpu     # rehearse kaggle_judge_tpu.py (CPU stand-in)
+    python scripts/sandbox_run.py dryrun-costcheck  # rehearse a pre-registered GPU check bundle
+    python scripts/sandbox_run.py dryrun-colab   # rehearse the documented Colab cell
+    python scripts/sandbox_run.py dryrun-phase5  # rehearse a Phase 5 bundle (held-out set)
 
 The container gets: no network, a read-only root filesystem, a non-root user, all capabilities
 dropped, no-new-privileges, the default seccomp profile, CPU / memory / pid limits, a small tmpfs
@@ -92,7 +95,15 @@ def build_args() -> list[str]:
 def main(argv: list[str]) -> int:
     if shutil.which("docker") is None:
         raise SystemExit("docker is not installed")
-    commands = {"build", "test", "dryrun", "dryrun-tpu", "dryrun-costcheck", "dryrun-colab"}
+    commands = {
+        "build",
+        "test",
+        "dryrun",
+        "dryrun-tpu",
+        "dryrun-costcheck",
+        "dryrun-colab",
+        "dryrun-phase5",
+    }
     if not argv or argv[0] not in commands:
         print(__doc__)
         return 2
@@ -104,6 +115,8 @@ def main(argv: list[str]) -> int:
         cmd = run_args(["python", "tests/sandbox/tpu_rehearsal.py"], dryrun_mounts())
     elif argv[0] == "dryrun-costcheck":
         cmd = run_args(["python", "tests/sandbox/costcheck_rehearsal.py"], dryrun_mounts())
+    elif argv[0] == "dryrun-phase5":
+        cmd = run_args(["python", "tests/sandbox/phase5_rehearsal.py"], dryrun_mounts())
     elif argv[0] == "dryrun-colab":
         content = ["--tmpfs", "/content:rw,noexec,nosuid,nodev,size=256m"]
         cmd = run_args(["python", "tests/sandbox/colab_rehearsal.py"], dryrun_mounts() + content)

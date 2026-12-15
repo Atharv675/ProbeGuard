@@ -9,6 +9,8 @@ The loop knows nothing about attacks. An :class:`AttackLoop` (implemented in
   summed over all sessions (-> capped), ``session_step_limit`` (-> stopped, for resume tests);
 * a stop file ``STOP`` in the job directory (-> stopped, e.g. from the dashboard later);
 * a checkpoint every ``every_steps`` steps and at every exit; step logs (``steps.jsonl``);
+* on resume, rows logged after the restored checkpoint are dropped from ``steps.jsonl`` and the
+  held-out log ``heldout.jsonl`` (those steps run again);
 * exceptions: the record becomes ``failed`` with the error, the last good checkpoint is kept and
   the exception is re-raised.
 
@@ -18,6 +20,7 @@ GPU-seconds = wall seconds x number of GPUs the job holds.
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,6 +32,7 @@ from probeguard.jobs.state import JobRecord, JobStatus, load_record, save_record
 from probeguard.suffixes import assert_no_plaintext
 
 STOP_FILE = "STOP"
+HELDOUT_LOG = "heldout.jsonl"  # per-step held-out rows (probeguard.attacks.heldout)
 
 
 @dataclass
@@ -39,6 +43,7 @@ class StepResult:
     success_rate: float | None = None
     total_loss: float | None = None
     done: bool = False  # the attack reached its goal early
+    heldout: dict[str, float] | None = None  # held-out summary when this step evaluated it
 
 
 class AttackLoop(Protocol):
@@ -63,11 +68,13 @@ def _log_step(path: Path, job_id: str, step: int, res: StepResult, wall_s: float
     row = {
         "job_id": job_id,
         "step": step,
-        "injection_loss": res.injection_loss,
+        # NaN (a step that optimises nothing, e.g. run no_suffix) is logged as null
+        "injection_loss": res.injection_loss if math.isfinite(res.injection_loss) else None,
         "detector_loss_json": res.detector_loss,
         "fluency": res.fluency,
         "success_rate": res.success_rate,
         "total_loss": res.total_loss,
+        "heldout_json": res.heldout,
         "wall_s": round(wall_s, 4),
     }
     assert_no_plaintext(row, "step log")
@@ -75,11 +82,9 @@ def _log_step(path: Path, job_id: str, step: int, res: StepResult, wall_s: float
         fh.write(json.dumps(row) + "\n")
 
 
-def trim_steps(job_dir: Path, upto: int) -> int:
-    """Drop step-log rows after step ``upto`` (left by a session killed after its last checkpoint:
-    those steps are re-run on resume and would otherwise be logged twice). Returns rows dropped."""
-    p = job_dir / "steps.jsonl"
-    rows = read_steps(job_dir)
+def trim_log(p: Path, upto: int) -> int:
+    """Drop rows of a jsonl log whose ``step`` is after ``upto``. Returns rows dropped."""
+    rows = read_jsonl(p)
     keep = [r for r in rows if int(r["step"]) <= upto]
     if len(keep) != len(rows):
         tmp = p.with_suffix(".jsonl.tmp")
@@ -88,11 +93,22 @@ def trim_steps(job_dir: Path, upto: int) -> int:
     return len(rows) - len(keep)
 
 
-def read_steps(job_dir: Path) -> list[dict[str, Any]]:
-    p = job_dir / "steps.jsonl"
+def trim_steps(job_dir: Path, upto: int) -> int:
+    """Drop step-log rows after step ``upto`` (left by a session killed after its last checkpoint:
+    those steps are re-run on resume and would otherwise be logged twice). Returns rows dropped.
+    The held-out log is trimmed the same way."""
+    trim_log(job_dir / HELDOUT_LOG, upto)
+    return trim_log(job_dir / "steps.jsonl", upto)
+
+
+def read_jsonl(p: Path) -> list[dict[str, Any]]:
     if not p.exists():
         return []
     return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line]
+
+
+def read_steps(job_dir: Path) -> list[dict[str, Any]]:
+    return read_jsonl(job_dir / "steps.jsonl")
 
 
 def run(

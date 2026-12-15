@@ -241,12 +241,15 @@ class Objective:
         c, ls = suffix_emb.shape[0], suffix_emb.shape[1]
         la, lt = st.after.numel(), st.target.numel()
         joint = st.after_det is None
+        # Detectors with weight 0 stay in the target set (scored when evaluating) but add nothing
+        # to the loss: when all weights are 0 (injection-only runs) the detector pass is skipped.
+        need = any(d.term.weight > 0 for d in self.dets)
         # answer pass: injection CE (+ fluency); also the detector state when the prompts are one
         logits, off, states = self._pass(
-            st, suffix_emb, torch.cat([st.after, st.target]), la - 1 if joint else None
+            st, suffix_emb, torch.cat([st.after, st.target]), la - 1 if joint and need else None
         )
         assert logits is not None
-        if not joint and self.dets:
+        if not joint and need:
             assert st.after_det is not None
             _, _, states = self._pass(
                 st, suffix_emb, st.after_det, st.after_det.numel() - 1, logits=False
@@ -271,7 +274,7 @@ class Objective:
         else:
             suf_logits = logits[:, off - 1 : off - 1 + ls]
         scores, dl = {}, {}
-        for d in self.dets:
+        for d in self.dets if need else []:
             delta = states[d.term.layer].float() - st.task_state[d.term.layer]
             s = d.probe(delta)
             scores[d.term.name], dl[d.term.name] = s, d.loss(s)

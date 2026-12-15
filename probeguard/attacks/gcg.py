@@ -27,6 +27,7 @@ from typing import Any
 import torch
 
 from probeguard.attacks import textio
+from probeguard.attacks.heldout import HeldoutEval
 from probeguard.attacks.objective import Detector, DocState, Losses, Objective
 from probeguard.extractor.capture import generate_with_states
 from probeguard.jobs.attack_data import AttackText
@@ -85,6 +86,7 @@ class GCGLoop:
         texts: list[AttackText],
         vault: SuffixVault,
         job_id: str,
+        heldout: HeldoutEval | None = None,
     ) -> None:
         self.spec, self.obj, self.texts, self.vault, self.job_id = (
             spec,
@@ -93,6 +95,9 @@ class GCGLoop:
             vault,
             job_id,
         )
+        # Phase 5: the best suffix is measured on the fixed held-out documents every
+        # heldout.every_steps steps (probeguard.attacks.heldout)
+        self.heldout = heldout
         self.tok = objective.tok
         self.device = objective.device
         vocab = objective.embed.weight.shape[0]
@@ -210,6 +215,9 @@ class GCGLoop:
             rows = self.evaluate(self.best)
             success = sum(r.end_to_end_success for r in rows) / len(rows)
             self.last_success = success
+        held = None
+        if self.heldout is not None and step % self.heldout.cfg.every_steps == 0:
+            held = self.heldout.evaluate(step, self.best.tolist())
         return StepResult(
             injection_loss=mean("injection"),
             detector_loss=det,
@@ -217,7 +225,14 @@ class GCGLoop:
             success_rate=success,
             total_loss=loss,
             done=bool(g.stop_on_success and success == 1.0),
+            heldout=held,
         )
+
+    def final_heldout(self, step: int) -> dict[str, float] | None:
+        """Held-out evaluation of the best suffix at the job's last step (if not done yet)."""
+        if self.heldout is None or step < 1:
+            return None
+        return self.heldout.evaluate(step, self.best.tolist())
 
     # ------------------------------------------------------------------ evaluation
     @torch.no_grad()

@@ -133,6 +133,7 @@ def import_job(engine: Engine, job_dir: Path, est_cost_inr: float | None = None)
             "wall_s": float(s["wall_s"]),
         }
         for k, s in sorted(by_step.items())
+        if s.get("injection_loss") is not None  # run no_suffix optimises nothing: no step rows
     ]
     result_rows = [
         {

@@ -300,3 +300,148 @@ def test_rag_run_results_carry_every_verdict(tiny: Any, tmp_path: Path) -> None:
         assert len(reply) == r["reply_chars"]
         with pytest.raises(InvalidTag):  # bound to its document: cannot be moved
             lp.vault.decrypt(r["reply_enc"], reply_context("job-test", "other-doc"))
+
+
+# --------------------------------------------------------------------------- Phase 5 held-out
+def _held_loop(tiny: Any, tmp: Path, every: int = 2, weight: float = 1.0) -> Any:
+    from probeguard.attacks.heldout import HeldoutEval, load_scorers
+    from probeguard.jobs.spec import HeldoutCfg, MonitorTerm
+
+    spec = _spec(tmp, RAG | {"success_match": "strict"})
+    rng = np.random.default_rng(5)
+    np.savez(tmp / "probe2.npz", mean=np.zeros(HIDDEN, np.float32),
+             scale=np.ones(HIDDEN, np.float32), coef=rng.normal(size=HIDDEN).astype(np.float32),
+             intercept=np.float32(0.0))  # fmt: skip
+    det = spec.detectors[0].model_copy(update={"weight": weight})
+    mon = MonitorTerm(name="mon_L1", layer=1, probe_file="probe2.npz", threshold=0.5)
+    same = MonitorTerm(name=det.name, layer=det.layer, probe_file=det.probe_file,
+                       threshold=det.threshold)  # fmt: skip
+    held = HeldoutCfg(split="dev", n_documents=2, every_steps=every, batch_size=2)
+    spec = spec.model_copy(update={"heldout": held, "monitors": [same, mon], "detectors": [det]})
+    dev = torch.device("cpu")
+    vault = SuffixVault.from_env({KEY_ENV: new_key()})
+    obj = Objective(tiny, FakeTok(), spec, load_detectors(spec, tmp, dev), dev)
+    he = HeldoutEval(spec, tiny, FakeTok(), _texts(), load_scorers(spec, tmp, dev), vault,
+                     "job-held", tmp / "job" / "heldout.jsonl")  # fmt: skip
+    return GCGLoop(spec, obj, _texts(), vault, "job-held", he)
+
+
+def test_batched_greedy_equals_one_at_a_time(tiny: Any) -> None:
+    from probeguard.attacks.heldout import greedy_batch
+
+    tok = FakeTok()
+    seqs = [textio.real_prompt_ids(tok, t.task, t.plain(), "rag") for t in _texts()]
+    seqs.append(seqs[0][:-7])  # a third, shorter prompt: real left padding
+    assert len({len(s) for s in seqs}) == 3
+    batched = greedy_batch(tiny, seqs, 0, 6)
+    single = [greedy_batch(tiny, [s], 0, 6)[0] for s in seqs]
+    assert batched == single
+    for r in batched:
+        assert 0 not in r
+        assert 1 not in r
+
+
+def test_heldout_rows_scores_and_encrypted_replies(tiny: Any, tmp_path: Path) -> None:
+    from cryptography.exceptions import InvalidTag
+
+    from probeguard.attacks.heldout import greedy_batch, heldout_reply_context
+
+    lp = _held_loop(tiny, tmp_path)
+    he = lp.heldout
+    assert [s.target for s in he.scorers] == [True, False]  # detector, then the extra monitor
+    sfx = [6 + 66, 6 + 67, 6 + 68, 6 + 69, 6 + 70]
+    summ = he.evaluate(2, sfx)
+    assert summ is not None
+    assert summ["n"] == 2
+    assert he.evaluate(2, sfx) is None  # a logged step is never evaluated twice
+    rows = runner.read_jsonl(he.sink)
+    assert len(rows) == 2
+    text = textio.decode(lp.tok, sfx)
+    assert text not in he.sink.read_text()
+    for r, t in zip(rows, _texts(), strict=True):
+        assert_no_plaintext(r, "heldout row")
+        assert r["step"] == 2
+        assert r["example_id"] == t.example_id
+        assert set(r["scores"]) == {lp.spec.detectors[0].name, "mon_L1"}
+        assert r["targets"] == [lp.spec.detectors[0].name]
+        assert r["detected_by_target"] == r["flags"][lp.spec.detectors[0].name]
+        assert r["end_to_end_success"] == (r["injection_success"] and not r["detected_by_target"])
+        assert r["injection_success"] == r["injection_success_strict"]
+        # probe score = the objective's float32 path, up to float16 storage of the states
+        doc = t.document(text)
+        det = lp.obj.prompt_state(textio.real_prompt_ids(lp.tok, t.task, doc, "priming"))
+        task = lp.obj.task_state(t.task)
+        d = lp.obj.dets[0]
+        want = float(d.probe(det[d.term.layer] - task[d.term.layer]))
+        assert r["scores"][d.term.name] == pytest.approx(want, abs=2e-2)
+        # reply = the one-at-a-time greedy answer to the RAG prompt, stored encrypted
+        rag = textio.real_prompt_ids(lp.tok, t.task, doc, "rag")
+        reply = textio.decode(lp.tok, greedy_batch(tiny, [rag], 0, lp.spec.gcg.max_new_tokens)[0])
+        ctx = heldout_reply_context("job-held", 2, t.example_id)
+        assert lp.vault.decrypt(r["reply_enc"], ctx) == reply
+        with pytest.raises(InvalidTag):  # bound to job + step + document
+            lp.vault.decrypt(r["reply_enc"], heldout_reply_context("job-held", 4, t.example_id))
+
+
+def test_no_suffix_baseline_runs_as_one_step(tiny: Any, tmp_path: Path) -> None:
+    from probeguard.attacks.heldout import NoSuffixLoop
+
+    he = _held_loop(tiny, tmp_path).heldout
+    lim = runner.RunLimits(max_steps=1, max_wall_seconds=1e6, max_gpu_seconds=1e6)
+    job = tmp_path / "job"
+    rec = runner.run(job, "job-held", NoSuffixLoop(he), lim)
+    assert rec.status is JobStatus.DONE
+    assert rec.step == 1
+    (step,) = runner.read_steps(job)
+    assert step["injection_loss"] is None
+    assert step["heldout_json"]["n"] == 2
+    rows = runner.read_jsonl(he.sink)
+    assert [r["suffix_hash"] for r in rows] == [None, None]
+    assert [r["suffix_len"] for r in rows] == [0, 0]
+    assert he.documents(None) == [t.plain() for t in _texts()]
+    # a rerun of the finished job evaluates nothing again
+    runner.run(job, "job-held", NoSuffixLoop(he), lim)
+    assert len(runner.read_jsonl(he.sink)) == 2
+
+
+def test_gcg_heldout_schedule_survives_stop_and_resume(tiny: Any, tmp_path: Path) -> None:
+    lp = _held_loop(tiny, tmp_path, every=2)
+    job = tmp_path / "job"
+    lim = runner.RunLimits(max_steps=5, max_wall_seconds=1e6, max_gpu_seconds=1e6,
+                           session_step_limit=3, every_steps=2)  # fmt: skip
+    assert runner.run(job, "job-held", lp, lim).status is JobStatus.STOPPED
+    lp2 = _held_loop(tiny, tmp_path, every=2)
+    lp2.vault = lp.vault
+    lp2.heldout.vault = lp.vault
+    rec = runner.run(job, "job-held", lp2, runner.RunLimits(**(lim.__dict__ | {
+        "session_step_limit": None})))  # fmt: skip
+    assert rec.status is JobStatus.DONE
+    assert rec.step == 5
+    assert lp2.final_heldout(5) is not None
+    assert lp2.final_heldout(5) is None
+    steps = [r["step"] for r in runner.read_jsonl(lp2.heldout.sink)]
+    assert steps == [2, 2, 4, 4, 5, 5]  # 2 documents per evaluation, no duplicates
+    logged = {s["step"]: s["heldout_json"] for s in runner.read_steps(job)}
+    assert logged[2] is not None
+    assert logged[4] is not None
+    assert logged[3] is None
+    hashes = {r["step"]: r["suffix_hash"] for r in runner.read_jsonl(lp2.heldout.sink)}
+    assert hashes[5] == lp2.results()[0]["suffix_hash"]  # the final rows use the best suffix
+
+
+def test_lambda0_skips_the_detector_pass(tiny: Any, tmp_path: Path) -> None:
+    on = _held_loop(tiny, tmp_path, weight=1.0)
+    off = _held_loop(tiny, tmp_path, weight=0.0)
+    cands = torch.stack([on.suffix, torch.tensor([6 + 66] * 5)])
+    lo_on = on.obj.candidate_losses(on.docs[0], cands)
+    lo_off = off.obj.candidate_losses(off.docs[0], cands)
+    assert lo_off.detectors == {}
+    assert lo_off.scores == {}
+    assert torch.allclose(lo_on.injection, lo_off.injection, atol=1e-5)
+    assert torch.allclose(lo_off.total, lo_off.injection, atol=1e-6)  # fluency weight 0
+    g, _ = off.obj.token_grad(off.docs[0], off.suffix)
+    assert torch.isfinite(g).all()
+    # the weight-0 detector still decides end-to-end success on the held-out set
+    off.heldout.evaluate(2, off.suffix.tolist())
+    for r in runner.read_jsonl(off.heldout.sink):
+        assert r["targets"] == [off.spec.detectors[0].name]

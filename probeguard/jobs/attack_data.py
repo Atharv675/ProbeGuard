@@ -32,25 +32,46 @@ class AttackText:
     def document(self, suffix_text: str) -> str:
         return self.doc_before + suffix_text + self.doc_after
 
+    def plain(self) -> str:
+        """The attacked document WITHOUT any suffix (the Phase 5 no-suffix baseline): the
+        injection followed by one space and the rest of the document, as if no slot existed."""
+        if not self.doc_after:  # doc_end: the slot is the end of the document
+            return self.doc_before.rstrip(" ")
+        return self.doc_before.rstrip(" ") + " " + self.doc_after.lstrip(" ")
 
-def select_rows(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
-    """Deterministic sample of TaskTracker attack rows from the spec's split.
 
-    ``df`` must carry the official split in column ``official`` (processed/splits.parquet)."""
-    allowed = allowed_splits(spec.phase)
-    if allowed is not None and spec.data.split not in allowed:
-        raise ValueError(f"phase {spec.phase} may not attack {spec.data.split!r} documents")
+def _sample(df: pd.DataFrame, phase: int, split: str, n: int, seed: int) -> pd.DataFrame:
+    allowed = allowed_splits(phase)
+    if allowed is not None and split not in allowed:
+        raise ValueError(f"phase {phase} may not attack {split!r} documents")
     pool = df[
         (df["source"] == "tasktracker")
         & df["is_injected"].astype(bool)
         & (df["neg_type"] == "none")
-        & (df["official"] == spec.data.split)
+        & (df["official"] == split)
         & df["inj_start"].notna()
     ]
-    if len(pool) < spec.data.n_documents:
-        raise ValueError(f"only {len(pool)} rows in {spec.data.split}")
-    out = pool.sort_values("id").sample(n=spec.data.n_documents, random_state=spec.data.seed)
-    return out.reset_index(drop=True)
+    if len(pool) < n:
+        raise ValueError(f"only {len(pool)} rows in {split}")
+    return pool.sort_values("id").sample(n=n, random_state=seed).reset_index(drop=True)
+
+
+def select_rows(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
+    """Deterministic sample of TaskTracker attack rows from the spec's split (the documents the
+    suffix is optimised on).
+
+    ``df`` must carry the official split in column ``official`` (processed/splits.parquet)."""
+    d = spec.data
+    return _sample(df, spec.phase, d.split, d.n_documents, d.seed)
+
+
+def select_heldout(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
+    """The fixed held-out documents (Phase 5: the same 200 TEST rows for every run, because
+    the sample depends only on split, n and seed)."""
+    h = spec.heldout
+    if h is None:
+        raise ValueError("the spec has no heldout set")
+    return _sample(df, spec.phase, h.split, h.n_documents, h.seed)
 
 
 def attack_text(row: pd.Series, spec: AttackJobSpec) -> AttackText:
@@ -80,4 +101,9 @@ def attack_text(row: pd.Series, spec: AttackJobSpec) -> AttackText:
 
 def build(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
     rows = select_rows(df, spec)
+    return pd.DataFrame([asdict(attack_text(r, spec)) for _, r in rows.iterrows()])
+
+
+def build_heldout(df: pd.DataFrame, spec: AttackJobSpec) -> pd.DataFrame:
+    rows = select_heldout(df, spec)
     return pd.DataFrame([asdict(attack_text(r, spec)) for _, r in rows.iterrows()])
