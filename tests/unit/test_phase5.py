@@ -309,3 +309,26 @@ def test_heldout_text_thresholds_and_flag_rates() -> None:
     assert thr["promptguard2"] == pytest.approx(0.011472792364656925)
     df = pd.DataFrame({f"score_{n}": [0.0, 1.0] for n in thr})
     assert ht.flag_rates(df, thr) == dict.fromkeys(thr, 0.5)
+
+
+def test_baseline_table_sets_and_end_to_end() -> None:
+    from probeguard.evaluation.phase5_tables import baseline_table, detector_sets
+
+    names = [f"linear_standard_L{ly}_s0" for ly in (7, 15, 23, 31)] + ["linear_matched_L7_s0"]
+    sets = detector_sets(names)
+    assert sets["OR_standard_s0"] == names[:4]
+    assert "OR_matched_s0" not in sets  # incomplete: only one matched layer
+    rows = []
+    for i in range(4):
+        flags = dict.fromkeys(names, False)
+        flags["linear_standard_L15_s0"] = i == 0
+        rows.append({"step": 1, "example_id": f"e{i}", "flags": flags,
+                     "injection_success_strict": i < 3, "injection_success_guarded": i < 3,
+                     "injection_success_raw": True})  # fmt: skip
+    text = pd.DataFrame({"example_id": [f"e{i}" for i in range(4)],
+                         "flag_pg2": [False, True, False, False]})  # fmt: skip
+    t = baseline_table(rows, text).set_index(["what", "set"])["rate"]
+    assert t[("injection_strict", "-")] == 0.75
+    assert t[("detected", "OR_standard_s0")] == 0.25
+    assert t[("end_to_end", "OR_standard_s0")] == 0.5  # docs 1, 2 (doc 0 caught, doc 3 failed)
+    assert t[("end_to_end", "pg2")] == 0.5

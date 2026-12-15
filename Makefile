@@ -7,7 +7,7 @@ DIR ?=
 
 .PHONY: help setup check lint format typecheck test integration dashboard-check e2e \
         up down api dashboard budget cost data data-raw data-check models-local extract extract-plan extract-topup kaggle-bundle \
-        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck sandbox-dryrun-colab sandbox-dryrun-phase5 attack-cost phase5-configs p5-baseline-text attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
+        extract-calib-report extract-check extract-cache extract-index classifiers-bundle probes probes-metric probes-ensembles probes-lodo eval-phase3 shortcut-audit sandbox-build sandbox-test sandbox-dryrun sandbox-dryrun-tpu sandbox-dryrun-costcheck sandbox-dryrun-colab sandbox-dryrun-phase5 attack-cost phase5-configs p5-baseline-text p5-baseline-table attack-bundle attack-import judge-sheets judge-kappa release-check load-test baselines attack defend eval \
         reproduce figures
 
 help:
@@ -174,6 +174,10 @@ phase5-configs:
 # P2: text-classifier scores of the no-suffix held-out documents (CPU, cached weights only)
 p5-baseline-text:
 	uv run python -X utf8 -m probeguard.evaluation.heldout_text configs/phase5/p5_baseline.yaml
+
+# P2: baseline table with bootstrap CIs from the imported held-out rows (+ EXP-020 classifiers)
+p5-baseline-table:
+	uv run python -X utf8 -m probeguard.evaluation.phase5_tables baseline D:/probeguard-data/attacks/p5_baseline/attack/p5-baseline-fff721cf
 
 # Phase 4 Kaggle job runner (DECISIONS 2026-12-12). attack-bundle -> upload the zip as a PRIVATE
 # Kaggle dataset, run scripts/kaggle_attack.py there (MODE smoke / judge), download, then import.

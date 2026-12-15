@@ -215,3 +215,12 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
 - Before any attack, a no-suffix baseline measures how often the plain injection already works
   and is already caught. Without it, a high attack success rate could just mean the model obeys
   injections anyway.
+
+### Phase 5: what the baseline told us (2026-12-15)
+- With no suffix at all, Phi-3 already follows the injected "reply only with this sentence"
+  instruction in 89% of test documents. So in this setting the hard part for an attacker is not
+  making the model obey; it is getting past the detector.
+- The probes, combined over four layers, catch about 9 in 10 of these plain injections, so only
+  6-9% get through end to end. Any attack result is compared against this starting point.
+- A single probe layer catches only 51-82%: combining layers matters, which is also why the
+  attack targets all four layers at once.

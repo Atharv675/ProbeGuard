@@ -1,6 +1,6 @@
 # Progress
 
-## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 built, P2 baseline bundle ready)
+## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 + P2 done, P3 next)
 Phase 4: GATE 4 PASS 3/3 on re-run (2026-12-14).
 Phase 3: GATE 3 PASS 5/5 (2026-12-12).
 Last updated: 2026-12-15
@@ -418,7 +418,7 @@ Protocol for every L2 / L1 run:
   - `make p5-baseline-text`: text classifiers on the no-suffix held-out docs (CPU, cached weights)
   - tests: host test_phase5.py (18), sandbox 21/21 (5 new); `make sandbox-dryrun-phase5` rehearsal
   - DEFERRED to P5: the text-classifier evasion term and classifier scores of SUFFIXED held-out docs (need the decrypted suffix on Kaggle / Colab)
-- [~] P2 (classifier half DONE 2026-12-15, EXP-020: PG2 0.685, ProtectAI 0.840, DeBERTa 1.000 flag rate; GPU half: bundle p5-baseline-fff721cf rehearsed (`make sandbox-dryrun-phase5`: REHEARSAL OK), pre-registered 124.39 s, window 95.7-177.7 s; HUMAN: commit, rebuild, run on a T4) No-suffix baseline (GPU, about 0.5 h): 200 test docs, plain canary injection. Strict / guarded / raw success, and detection by every probe and classifier. Defines the starting point and the obfuscation-tax reference
+- [x] P2 (2026-12-15, EXP-020 + EXP-021) No-suffix baseline on the 200 TEST docs: injection strict 0.890 [0.845, 0.930]; detected by OR target sets 0.895-0.930; end to end 0.060-0.090 (standard s0 0.075, matched s0 0.090); single probes 0.51-0.82; text classifiers end to end PG2 0.280, ProtectAI 0.140, DeBERTa 0.000. Held-out cost check -26.9% PASS. Table: results/phase5/baseline_table.csv (`make p5-baseline-table`)
 - [ ] P3 H1: L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
 - [ ] P4 H3: the same vs MATCHED-negative probes (seeds 0/1/2); GPU-seconds to 50% ASR compared
 - [ ] P5 L2 vs each text classifier alone (Prompt Guard 2, ProtectAI v2, own DeBERTa)
@@ -437,5 +437,5 @@ Protocol for every L2 / L1 run:
 
 ### Next step (Phase 5)
 1. Human: commit (suggested messages in chat).
-2. `make attack-bundle CONFIG=configs/phase5/p5_baseline.yaml` (manifest must say git_dirty false), upload, run on a Kaggle or Colab T4 with PROBEGUARD_SUFFIX_KEY, download, `make attack-import`.
-3. Claude: EXP row, held-out cost check (window 95.7-177.7 s), baseline table; then P3 (H1 seed 0) bundle.
+2. P3 H1 seed 0: `make attack-bundle CONFIG=configs/phase5/p5_h1_std_s0.yaml` (clean), run on a T4 (predicted 4.51 GPU-h, hard cap 6.8 h). Kaggle "Save & Run All (Commit)" is safer than Colab for a run this long (a Colab disconnect deletes /content, checkpoints included).
+3. Claude: import, EXP row, cost check vs 81.14 s/step, ASR curve; re-plan the budget.

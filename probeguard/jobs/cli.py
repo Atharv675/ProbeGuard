@@ -247,7 +247,8 @@ def cmd_import(a: argparse.Namespace) -> int:
         summary["db"] = db.import_job(engine_for(RuntimeSettings().database_url), job_dir)
     except Exception as exc:  # database down: the files stay the source of truth
         summary["db"] = f"skipped: {type(exc).__name__}"
-    out = REPO_ROOT / "results" / "phase4" / f"{ver['job_id']}_summary.json"
+    phase = int(spec_raw.get("phase", 4))
+    out = REPO_ROOT / "results" / f"phase{phase}" / f"{ver['job_id']}_summary.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
