@@ -184,8 +184,10 @@ if MODE == "smoke":
             )
             held_texts = [AttackText(**r) for r in pd.read_parquet(held_path).to_dict("records")]
             assert len(held_texts) == spec.heldout.n_documents, "heldout.parquet != spec"
+            early = spec.heldout.extra_steps
             print(f"heldout: {len(held_texts)} {spec.heldout.split} documents, "
-                  f"every {spec.heldout.every_steps} steps")  # fmt: skip
+                  f"every {spec.heldout.every_steps} steps"
+                  + (f" + steps {early}" if early else ""))  # fmt: skip
         vault = SuffixVault.from_env()
         t_load = time.time()
         model, tok = load_phi3(getattr(torch, spec.model.dtype))

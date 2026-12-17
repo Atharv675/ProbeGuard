@@ -129,6 +129,9 @@ cpu["model"]["dtype"] = "float32"
 for t in cpu["detectors"] + cpu["monitors"]:
     t["layer"] = 1  # the stand-in has 2 layers
 cpu["heldout"].update(n_documents=N_HELD, batch_size=3, every_steps=2)  # 2 batches: padding
+# early evaluations (DECISIONS 2026-12-17), scaled: step 1 before and step 5 after the resume
+EARLY = [1, 5] if gpu["heldout"].get("extra_steps") and spec.run == "gcg" else []
+cpu["heldout"]["extra_steps"] = EARLY
 cpu["gcg"].update(max_new_tokens=8)
 if spec.run == "gcg":
     cpu["data"]["n_documents"] = N_TRAIN
@@ -170,7 +173,7 @@ if spec.run == "no_suffix":
     assert report["end_to_end_asr"] is None
     assert all(r["suffix_hash"] is None for r in rows)
 else:
-    want_steps = [2, 4, 6]
+    want_steps = sorted({2, 4, 6, *EARLY})
     assert [(s["status"], s["step"]) for s in report["sessions"]] == [("stopped", 3), ("done", 6)]
     results = runner.read_jsonl(job / "results.jsonl")
     assert len(results) == N_TRAIN

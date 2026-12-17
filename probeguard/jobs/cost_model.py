@@ -70,6 +70,14 @@ class HeldoutShape:
     batch_size: int
     max_new_tokens: int
     every_steps: int
+    n_evals: int = 0  # scheduled evaluations per job (0 = units / every_steps)
+    units: int = 0  # steps per job (with n_evals)
+
+    def per_step(self) -> float:
+        """Held-out evaluations per step."""
+        if self.n_evals and self.units:
+            return self.n_evals / self.units
+        return 1.0 / self.every_steps
 
     def seconds(self, alpha: float, eps: float) -> float:
         """One held-out evaluation."""
@@ -147,9 +155,11 @@ def shape_of(
     hs = None
     if h is not None and heldout_prompt_tokens is not None:
         every = 1 if spec.run == "no_suffix" else h.every_steps
+        n = 0 if spec.run == "no_suffix" else h.n_evals(spec.workload.units)
         hs = HeldoutShape(
-            heldout_prompt_tokens, h.n_documents, h.batch_size, spec.gcg.max_new_tokens, every
-        )
+            heldout_prompt_tokens, h.n_documents, h.batch_size, spec.gcg.max_new_tokens, every,
+            n, spec.workload.units,
+        )  # fmt: skip
     if spec.run == "no_suffix":
         return Shape((), spec.gcg.n_candidates, spec.gcg.max_new_tokens, 1, hs, once=True)
     return Shape(docs, spec.gcg.n_candidates, spec.gcg.max_new_tokens, spec.gcg.eval_every, hs)
@@ -169,7 +179,7 @@ def predict(shape: Shape, alpha: float, eps: float) -> float:
     """Mean seconds per step, evaluation steps (training docs and held-out) included."""
     s = 0.0 if shape.once else alpha * shape.work() + eps * shape.gen_tokens() / shape.eval_every
     if shape.heldout is not None:
-        s += shape.heldout.seconds(alpha, eps) / shape.heldout.every_steps
+        s += shape.heldout.seconds(alpha, eps) * shape.heldout.per_step()
     return s
 
 
@@ -233,6 +243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"  held-out: {hs.n_docs} docs, {hs.prompt_tokens} prompt tokens, batch "
             f"{hs.batch_size}: {hs.seconds(alpha, eps):.1f} s per evaluation"
             f" (PREDICTION: not yet measured), every {hs.every_steps} steps"
+            + (f", {hs.n_evals} per job" if hs.n_evals else "")
         )
     print(
         f"  predicted {s:.2f} s/step x {spec.workload.units} steps"

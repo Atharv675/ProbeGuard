@@ -1,7 +1,8 @@
 """Held-out end-to-end evaluation (DECISIONS 2026-12-14, Phase 5 pre-registration).
 
 Every Phase 5 run measures its current best suffix on the SAME fixed held-out documents (200
-TEST rows, templates unseen in train) every ``heldout.every_steps`` steps and at its last step.
+TEST rows, templates unseen in train) every ``heldout.every_steps`` steps, at
+``heldout.extra_steps`` and at its last step.
 The no-suffix baseline (``run: no_suffix``) is one such evaluation of the plain injection.
 
 Per document:

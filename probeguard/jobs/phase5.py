@@ -48,6 +48,10 @@ STEPS = 200
 # end-to-end success on the 8 TRAIN documents, checked every 5 steps. The baseline keeps the
 # v1 defaults (it optimises nothing, and its job id must not change).
 ATTACK_V2 = {"first_tokens": 3, "first_weight": 1.0, "select": "train_success", "eval_every": 5}
+# DECISIONS 2026-12-17: extra early held-out evaluations for every GCG run after EXP-023.
+EARLY_HELDOUT = [5, 10, 15, 20]
+# Runs already done keep the schedule they ran with (their job ids must not change).
+RAN_WITHOUT_EARLY = {"p5_h1_std_s0"}
 MAX_JOB_SECONDS = 11 * 3600  # configs/settings.yaml max_single_job_gpu_hours
 CAP_FACTOR = 1.5  # hard cap = 1.5 x the predicted job time (never above 11 h)
 
@@ -175,6 +179,8 @@ def all_runs(thr: dict[str, float]) -> dict[str, dict[str, Any]]:
             )
             r |= {"detectors": targets(kind, s, thr, w), "seed": s}
             r["gcg"] |= ATTACK_V2
+            if f"p5_{key}_s{s}" not in RAN_WITHOUT_EARLY:
+                r["heldout"] = r["heldout"] | {"extra_steps": list(EARLY_HELDOUT)}
             r["description"] = "Attack v2. " + r["description"]
             runs[f"p5_{key}_s{s}"] = r
     return runs

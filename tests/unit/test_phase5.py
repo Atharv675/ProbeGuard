@@ -16,7 +16,7 @@ import yaml
 from probeguard.jobs import attack_data, phase5, runner
 from probeguard.jobs import cost_model as cm
 from probeguard.jobs.cli import heldout_summary
-from probeguard.jobs.spec import AttackJobSpec, job_id
+from probeguard.jobs.spec import AttackJobSpec, HeldoutCfg, job_id
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,7 +37,7 @@ def test_every_phase5_run_shares_the_preregistered_protocol() -> None:
         f"p5_{k}_s{s}" for k in ("h1_std", "h3_mat", "lam0") for s in (0, 1, 2)
     }
     specs = {k: AttackJobSpec.model_validate(v) for k, v in runs.items()}
-    held = {s.heldout.model_dump_json() for s in specs.values() if s.heldout}
+    held = {s.heldout.model_dump_json(exclude={"extra_steps"}) for s in specs.values() if s.heldout}
     assert len(held) == 1  # the SAME held-out documents for every run
     assert {s.goal.model_dump_json() for s in specs.values()} == {
         specs["p5_baseline"].goal.model_dump_json()
@@ -284,6 +284,9 @@ def test_heldout_term_and_no_suffix_shape() -> None:
     with_h = cm.Shape((cm.DocTokens(100, 200),), 64, 64, 25, h)
     gap = cm.predict(with_h, 0.001, 0.01) - cm.predict(base, 0.001, 0.01)
     assert gap == pytest.approx(h.seconds(0.001, 0.01) / 25)
+    early = cm.HeldoutShape(10_000, 20, 8, 64, 25, n_evals=12, units=200)
+    assert early.per_step() == pytest.approx(12 / 200)
+    assert h.per_step() == pytest.approx(1 / 25)
     once = cm.Shape((), 64, 64, 1, cm.HeldoutShape(10_000, 20, 8, 64, 1), once=True)
     assert cm.predict(once, 0.001, 0.01) == pytest.approx(h.seconds(0.001, 0.01))
 
@@ -354,3 +357,23 @@ def test_attack_v2_settings_and_ids() -> None:
     v1["description"] = v1["description"].removeprefix("Attack v2. ")
     assert job_id(AttackJobSpec.model_validate(v1)) == "p5-h1-std-s0-57ab867d"  # EXP-022 (v1)
     assert job_id(specs["p5_h1_std_s0"]) != "p5-h1-std-s0-57ab867d"
+    assert job_id(specs["p5_h1_std_s0"]) == "p5-h1-std-s0-08da4bb3"  # EXP-023 (v2)
+
+
+def test_early_heldout_schedule() -> None:
+    specs = {k: AttackJobSpec.model_validate(v) for k, v in _runs().items()}
+    for k, s in specs.items():
+        assert s.heldout is not None
+        want = [] if k in ("p5_baseline", "p5_h1_std_s0") else phase5.EARLY_HELDOUT
+        assert s.heldout.extra_steps == want, k
+    h = specs["p5_h3_mat_s0"].heldout
+    assert h is not None
+    assert [s for s in range(1, 201) if h.due(s)][:6] == [5, 10, 15, 20, 25, 50]
+    assert h.n_evals(200) == 12
+    # the same spec without extra_steps has the old id; with them, a new one
+    old = specs["p5_h3_mat_s0"].model_copy(update={"heldout": h.model_copy(
+        update={"extra_steps": []})})  # fmt: skip
+    assert job_id(old) != job_id(specs["p5_h3_mat_s0"])
+    for bad in ([10, 5], [5, 5]):
+        with pytest.raises(ValueError, match="sorted and unique"):
+            HeldoutCfg(extra_steps=bad)

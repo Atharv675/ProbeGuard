@@ -16,7 +16,15 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, NonNegativeFloat, PositiveInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeFloat,
+    PositiveInt,
+    field_validator,
+    model_validator,
+)
 
 from probeguard import budget
 
@@ -157,6 +165,24 @@ class HeldoutCfg(_Strict):
     seed: int = 0
     every_steps: PositiveInt = 25  # also evaluated at the job's last step
     batch_size: PositiveInt = 8  # batched greedy generation (left padding)
+    # Extra early evaluations (DECISIONS 2026-12-17 early held-out schedule): attack v2 passed
+    # 50% ASR before the first every_steps evaluation, so GPU-seconds to 50% needs them.
+    extra_steps: list[PositiveInt] = Field(default_factory=list)
+
+    @field_validator("extra_steps")
+    @classmethod
+    def _sorted_unique(cls, v: list[int]) -> list[int]:
+        if v != sorted(set(v)):
+            raise ValueError("heldout.extra_steps must be sorted and unique")
+        return v
+
+    def due(self, step: int) -> bool:
+        """Is the held-out set evaluated after this step?"""
+        return step % self.every_steps == 0 or step in self.extra_steps
+
+    def n_evals(self, max_steps: int) -> int:
+        """Scheduled evaluations in a job of max_steps steps (the last-step one excluded)."""
+        return sum(self.due(s) for s in range(1, max_steps + 1))
 
 
 class JobCaps(budget.Caps):
@@ -288,6 +314,8 @@ def job_id(spec: AttackJobSpec) -> str:
     for k, v in _LEGACY_GCG.items():
         if d["gcg"].get(k) == v:
             del d["gcg"][k]
+    if isinstance(d.get("heldout"), dict) and d["heldout"].get("extra_steps") == []:
+        del d["heldout"]["extra_steps"]  # P1/P2/EXP-022/EXP-023 job ids stay the same
     for k, v in _LEGACY_TOP.items():
         if d.get(k) == v:
             del d[k]

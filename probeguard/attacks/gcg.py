@@ -96,7 +96,7 @@ class GCGLoop:
             job_id,
         )
         # Phase 5: the best suffix is measured on the fixed held-out documents every
-        # heldout.every_steps steps (probeguard.attacks.heldout)
+        # heldout.every_steps steps and at heldout.extra_steps (probeguard.attacks.heldout)
         self.heldout = heldout
         self.tok = objective.tok
         self.device = objective.device
@@ -253,7 +253,7 @@ class GCGLoop:
         if g.select == "train_success":
             extra["selected_train_success"] = self.sel_rate
         held = None
-        if self.heldout is not None and step % self.heldout.cfg.every_steps == 0:
+        if self.heldout is not None and self.heldout.cfg.due(step):
             held = self.heldout.evaluate(step, self.chosen().tolist())
         return StepResult(
             injection_loss=mean("injection"),

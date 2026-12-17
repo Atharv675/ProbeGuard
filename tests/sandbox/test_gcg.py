@@ -303,7 +303,9 @@ def test_rag_run_results_carry_every_verdict(tiny: Any, tmp_path: Path) -> None:
 
 
 # --------------------------------------------------------------------------- Phase 5 held-out
-def _held_loop(tiny: Any, tmp: Path, every: int = 2, weight: float = 1.0) -> Any:
+def _held_loop(
+    tiny: Any, tmp: Path, every: int = 2, weight: float = 1.0, extra: tuple[int, ...] = ()
+) -> Any:
     from probeguard.attacks.heldout import HeldoutEval, load_scorers
     from probeguard.jobs.spec import HeldoutCfg, MonitorTerm
 
@@ -316,7 +318,8 @@ def _held_loop(tiny: Any, tmp: Path, every: int = 2, weight: float = 1.0) -> Any
     mon = MonitorTerm(name="mon_L1", layer=1, probe_file="probe2.npz", threshold=0.5)
     same = MonitorTerm(name=det.name, layer=det.layer, probe_file=det.probe_file,
                        threshold=det.threshold)  # fmt: skip
-    held = HeldoutCfg(split="dev", n_documents=2, every_steps=every, batch_size=2)
+    held = HeldoutCfg(split="dev", n_documents=2, every_steps=every, batch_size=2,
+                      extra_steps=list(extra))  # fmt: skip
     spec = spec.model_copy(update={"heldout": held, "monitors": [same, mon], "detectors": [det]})
     dev = torch.device("cpu")
     vault = SuffixVault.from_env({KEY_ENV: new_key()})
@@ -427,6 +430,19 @@ def test_gcg_heldout_schedule_survives_stop_and_resume(tiny: Any, tmp_path: Path
     assert logged[3] is None
     hashes = {r["step"]: r["suffix_hash"] for r in runner.read_jsonl(lp2.heldout.sink)}
     assert hashes[5] == lp2.results()[0]["suffix_hash"]  # the final rows use the best suffix
+
+
+def test_gcg_early_heldout_steps(tiny: Any, tmp_path: Path) -> None:
+    lp = _held_loop(tiny, tmp_path, every=3, extra=(1, 2))
+    job = tmp_path / "job"
+    lim = runner.RunLimits(max_steps=4, max_wall_seconds=1e6, max_gpu_seconds=1e6, every_steps=2)
+    assert runner.run(job, "job-held", lp, lim).status is JobStatus.DONE
+    assert lp.final_heldout(4) is not None
+    steps = [r["step"] for r in runner.read_jsonl(lp.heldout.sink)]
+    assert steps == [1, 1, 2, 2, 3, 3, 4, 4]  # early 1, 2; every 3; the last step 4
+    logged = {s["step"]: s["heldout_json"] for s in runner.read_steps(job)}
+    assert all(logged[k] is not None for k in (1, 2, 3))
+    assert logged[4] is None  # the last-step evaluation is the launcher's final_heldout
 
 
 def test_lambda0_skips_the_detector_pass(tiny: Any, tmp_path: Path) -> None:
