@@ -235,3 +235,13 @@ challenge (val/test) uses attack sources the probe never saw. So we copy TaskTra
   only be called robust against an attack that is really trying.
 - The first run is kept and reported (as "attack v1"), not deleted: hiding a weaker result
   would be cherry-picking.
+
+### Phase 5: attack v2 result (EXP-023, 2026-12-17)
+- With v2, 63.5% of 200 never-seen test documents got the model to obey the injection AND
+  slipped past the standard probes (v1: 27.5%; the no-suffix baseline: 7.5%). The extra weight
+  on the first words kept the injection working while the probes were being fooled.
+- The same suffix fools other standard probes (different seeds) almost as well, but
+  matched-negative probes still catch about 36-39%: a first hint for H3. It is only a hint,
+  because the attack was not aimed at them.
+- One seed is not a result: H1 asks for at least 90%, and seed 0 is below that, so seeds 1
+  and 2 decide.

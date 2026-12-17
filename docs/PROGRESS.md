@@ -1,6 +1,6 @@
 # Progress
 
-## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 + P2 done, attack v2 built, H1 seed 0 v2 next)
+## Current phase: 5, PART 1 BREAK (approved by the human 2026-12-14: "yes start with phase 5"; P1 + P2 done, H1 seed 0 v2 done (EXP-023), seeds 1/2 + H3 next)
 Phase 4: GATE 4 PASS 3/3 on re-run (2026-12-14).
 Phase 3: GATE 3 PASS 5/5 (2026-12-12).
 Last updated: 2026-12-15
@@ -419,7 +419,7 @@ Protocol for every L2 / L1 run:
   - tests: host test_phase5.py (18), sandbox 21/21 (5 new); `make sandbox-dryrun-phase5` rehearsal
   - DEFERRED to P5: the text-classifier evasion term and classifier scores of SUFFIXED held-out docs (need the decrypted suffix on Kaggle / Colab)
 - [x] P2 (2026-12-15, EXP-020 + EXP-021) No-suffix baseline on the 200 TEST docs: injection strict 0.890 [0.845, 0.930]; detected by OR target sets 0.895-0.930; end to end 0.060-0.090 (standard s0 0.075, matched s0 0.090); single probes 0.51-0.82; text classifiers end to end PG2 0.280, ProtectAI 0.140, DeBERTa 0.000. Held-out cost check -26.9% PASS. Table: results/phase5/baseline_table.csv (`make p5-baseline-table`)
-- [~] P3 H1 (seed 0 DONE 2026-12-15, EXP-022: held-out end to end 0.275 [0.215, 0.340] at step 200, peak 0.335 at step 25, baseline 0.075; detection 0.92 -> 0.085 but strict injection 0.89 -> 0.325; cost +1.7% PASS. that was attack v1; the human chose ATTACK V2 (DECISIONS 2026-12-15): first-token loss + suffix chosen by training-doc success; v2 seed 0 = p5-h1-std-s0-08da4bb3, predicted 4.67 GPU-h; sandbox 23/23, make check 271 passed) L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
+- [~] P3 H1 (seed 0 attack v1 = EXP-022: held-out end to end 0.275 [0.215, 0.340] at step 200. The human chose ATTACK V2 (DECISIONS 2026-12-15). Seed 0 v2 DONE 2026-12-17, EXP-023: end to end 0.635 [0.570, 0.700] at step 200 (0.560 already at step 25), strict injection 0.770, detection 0.165; v2 - v1 paired +0.360 [0.290, 0.430]; cost -7.8% PASS. Seeds 1/2 next. The human chose EARLY held-out evaluations at steps 5/10/15/20 for every remaining GCG run (DECISIONS 2026-12-17); seed 0 keeps its schedule (left-censored at step 25). H1 s1 = p5-h1-std-s1-94bad0db) L2 universal multi-probe GCG vs STANDARD probes at L7/15/23/31 (seeds 0/1/2)
 - [ ] P4 H3: the same vs MATCHED-negative probes (seeds 0/1/2); GPU-seconds to 50% ASR compared
 - [ ] P5 L2 vs each text classifier alone (Prompt Guard 2, ProtectAI v2, own DeBERTa)
 - [ ] P6 H4: L1 grey-box. Optimise vs SURROGATE probes (other seed, other layers, BIPIA-only LODO probes), then evaluate vs the real detectors; and a surrogate classifier
@@ -434,9 +434,10 @@ Protocol for every L2 / L1 run:
 - `make sandbox-dryrun-phase5` on the baseline bundle: PHASE 5 REHEARSAL OK (no GPU -> stop; one evaluation, 4 held-out rows, every monitor scored, replies decrypt, batched = single 4/4; rerun changes nothing).
 - `make sandbox-dryrun-phase5` on the H1 seed-0 bundle (p5-h1-std-s0-57ab867d): PHASE 5 REHEARSAL OK (stop 3 / resume / done 6; held-out at steps 2 / 4 / 6; last rows use the best suffix; rerun changes nothing). ASR 0 is expected (random stand-in model).
 - `make sandbox-dryrun-phase5` on the ATTACK V2 H1 seed-0 bundle (2026-12-15, dirty tree, rehearsal only): PHASE 5 REHEARSAL OK (no GPU -> stop; stop 3 / resume / done 6; 12 held-out rows; batched = single; a rerun of the finished job changes nothing). The v2 selection itself is covered by the 2 new sandbox tests (23/23).
+- `make sandbox-dryrun-phase5` on the H1 seed-1 bundle with EARLY held-out evaluations (2026-12-17, dirty tree, rehearsal only): PHASE 5 REHEARSAL OK (scaled schedule: held-out at steps 1, 2, 4, 5, 6 across stop 3 / resume, no step evaluated twice; rerun changes nothing). make check 272 passed; sandbox tests 24/24.
 - make check 269 passed (ruff, mypy strict); sandbox tests 21/21; release check CLEAN (523 files).
 
 ### Next step (Phase 5)
-1. Human: commit (suggested messages in chat), rebuild `make attack-bundle CONFIG=configs/phase5/p5_h1_std_s0.yaml` (job p5-h1-std-s0-08da4bb3, no DIRTY), run on a Kaggle T4 (Save & Run All).
-2. Claude: import, EXP row (attack v2), compare with EXP-022 (v1); if v2 works, the other 7 configured runs can go (two at a time on Kaggle + Colab).
-3. Budget: 4.55 of 80 Phase 5 GPU-h used; plan about 79.6 h, cuts proposed when the classifier / L1 runs are priced.
+1. Human: commit (suggested messages in chat), rebuild the bundle for H1 s1 (`make attack-bundle CONFIG=configs/phase5/p5_h1_std_s1.yaml`, job p5-h1-std-s1-94bad0db, no DIRTY) and run it on Kaggle; optionally a lambda-0 run on Colab at the same time.
+2. Claude: import each run, EXP rows; then H1 s2 and H3 s0-s2 (two at a time on Kaggle + Colab), and the lambda-0 runs.
+3. Budget: 9.65 of 80 Phase 5 GPU-h used (EXP-020..023). Remaining configured runs about 35 h at measured speed (5 x ~5.3 h + 3 x ~2.9 h), plus classifier (~25 h), L1 (~13 h), L0 (~1.5 h): about 84 of 80 h, so cuts are needed when the classifier and L1 configs are priced (the human decides).
